@@ -1,0 +1,202 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>About Model | CardioVision AI</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages.css') }}">
+</head>
+
+<body>
+<div class="app-layout">
+
+    <aside class="sidebar">
+        <div class="brand">Cardio<span>Vision</span> AI</div>
+        <div class="sidebar-label">MAIN MENU</div>
+        <a href="/">⌂ &nbsp; Dashboard</a>
+        <a href="/patients">♙ &nbsp; Patient Records</a>
+        <a href="/analysis">♥ &nbsp; CT Analysis</a>
+        <a href="/history"><span>📋</span> Analysis History</a>
+        <a href="/reports">▤ &nbsp; Reports</a>
+        <a href="/about" class="active">⚙ &nbsp; About Model</a>
+    </aside>
+
+    <main class="main-content">
+
+        <header class="topbar">
+            <div>
+                <h1>About CardioVision AI</h1>
+                <div class="subtitle">
+                    AI-powered cardiovascular CT research platform.
+                </div>
+            </div>
+            <span class="status">● Research Prototype</span>
+        </header>
+
+        <!-- Introduction -->
+        <section class="panel">
+            <h2>Project Overview</h2>
+            <p>
+                CardioVision AI is an experimental cardiovascular
+                imaging research platform designed to explore
+                automated segmentation of coronary structures
+                from CT scan volumes.
+            </p>
+            <p>
+                The system combines deep learning, medical image
+                processing and a web-based interface to support
+                research workflows.
+            </p>
+        </section>
+
+        <!-- Model Architecture -->
+        <section class="panel">
+            <h2>AI Model Architecture</h2>
+
+            <div class="card-grid">
+                <div class="info-card">
+                    <div class="card-label">Model Architecture</div>
+                    <h3>2D U-Net</h3>
+                    <p>Convolutional neural network for image segmentation.</p>
+                </div>
+
+                <div class="info-card">
+                    <div class="card-label">Input Size</div>
+                    <h3>256 × 256</h3>
+                    <p>Two-dimensional CT image patches.</p>
+                </div>
+
+                <div class="info-card">
+                    <div class="card-label">Parameters</div>
+                    <h3>1.94 Million</h3>
+                    <p>Trainable model parameters.</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Workflow -->
+        <section class="panel">
+            <h2>System Workflow</h2>
+
+            <div class="card-grid">
+                <div class="info-card">
+                    <div class="card-label">01</div>
+                    <h3>CT Input</h3>
+                    <p>Load a CT volume from a DICOM series.</p>
+                </div>
+
+                <div class="info-card">
+                    <div class="card-label">02</div>
+                    <h3>Preprocessing</h3>
+                    <p>Apply intensity clipping, normalization and patch extraction.</p>
+                </div>
+
+                <div class="info-card">
+                    <div class="card-label">03</div>
+                    <h3>AI Prediction</h3>
+                    <p>Process image patches using the trained U-Net.</p>
+                </div>
+
+                <div class="info-card">
+                    <div class="card-label">04</div>
+                    <h3>Output</h3>
+                    <p>Combine predictions and export a NIfTI segmentation.</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Technology Stack -->
+        <section class="panel">
+            <h2>Technology Stack</h2>
+
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Technology</th>
+                            <th>Purpose</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>Python</td>
+                            <td>Core programming language</td>
+                        </tr>
+                        <tr>
+                            <td>PyTorch</td>
+                            <td>Deep learning model</td>
+                        </tr>
+                        <tr>
+                            <td>Flask</td>
+                            <td>Backend web framework</td>
+                        </tr>
+                        <tr>
+                            <td>HTML, CSS, JavaScript</td>
+                            <td>Frontend development</td>
+                        </tr>
+                        <tr>
+                            <td>SimpleITK</td>
+                            <td>Medical image processing</td>
+                        </tr>
+                        <tr>
+                            <td>NumPy</td>
+                            <td>Numerical computation</td>
+                        </tr>
+                        <tr>
+                            <td>SQLite</td>
+                            <td>Planned patient-record storage</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- Training information -->
+        <section class="panel">
+            <h2>Experimental Training Information</h2>
+
+            <div class="card-grid">
+                <div class="info-card">
+                    <div class="card-label">Training Patients</div>
+                    <h3>5</h3>
+                    <p>Exploratory pilot training.</p>
+                </div>
+
+                <div class="info-card">
+                    <div class="card-label">Pilot Holdout Patients</div>
+                    <h3>2</h3>
+                    <p>Small exploratory holdout group.</p>
+                </div>
+
+                <div class="info-card">
+                    <div class="card-label">Best Observed Dice</div>
+                    <h3>0.5339</h3>
+                    <p>Observed during pilot holdout evaluation.</p>
+                </div>
+            </div>
+
+            <p>
+                The reported metrics come from a small exploratory
+                experiment and should not be interpreted as
+                robust model validation or clinical performance.
+            </p>
+        </section>
+
+        <!-- Disclaimer -->
+        <div class="notice">
+            <strong>Important Medical Disclaimer</strong><br>
+            CardioVision AI is an experimental research prototype.
+            It has not been clinically validated and must not be
+            used for diagnosis, treatment decisions or replacement
+            of professional medical judgment.
+        </div>
+
+        <footer class="footer">
+            © 2026 CardioVision AI | Model Information
+        </footer>
+
+    </main>
+</div>
+</body>
+</html>

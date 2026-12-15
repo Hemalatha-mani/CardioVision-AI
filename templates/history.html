@@ -1,0 +1,328 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Analysis History | CardioVision AI</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages.css') }}">
+    <style>
+        .history-page {
+            padding: 30px;
+        }
+        .history-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 15px;
+            flex-wrap: wrap;
+            margin-bottom: 25px;
+        }
+        .history-header h1 {
+            margin-bottom: 6px;
+        }
+        .history-summary {
+            display: flex;
+            gap: 15px;
+            margin-bottom: 25px;
+            flex-wrap: wrap;
+        }
+        .summary-card {
+            background: white;
+            padding: 20px;
+            border-radius: 12px;
+            min-width: 150px;
+            box-shadow: 0 3px 12px rgba(0,0,0,.06);
+        }
+        .summary-card h2 {
+            margin: 0 0 8px;
+            font-size: 26px;
+        }
+        .summary-card p {
+            margin: 0;
+            color: #687386;
+        }
+        .history-table-container {
+            background: white;
+            border-radius: 12px;
+            padding: 20px;
+            overflow-x: auto;
+            box-shadow: 0 3px 12px rgba(0,0,0,.06);
+        }
+        .history-table {
+            width: 100%;
+            border-collapse: collapse;
+            min-width: 850px;
+        }
+        .history-table th,
+        .history-table td {
+            padding: 15px 12px;
+            text-align: left;
+            border-bottom: 1px solid #edf0f4;
+        }
+        .history-table th {
+            color: #687386;
+            font-size: 13px;
+        }
+        .history-table td {
+            font-size: 14px;
+        }
+        .status {
+            display: inline-block;
+            padding: 6px 11px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+        .status.completed {
+            background: #e4f7ed;
+            color: #16834a;
+        }
+        .status.processing {
+            background: #fff3d6;
+            color: #9a6700;
+        }
+        .status.failed {
+            background: #fde8e8;
+            color: #c62828;
+        }
+        .download-btn, .refresh-btn {
+            display: inline-block;
+            border: none;
+            border-radius: 7px;
+            padding: 9px 13px;
+            cursor: pointer;
+            text-decoration: none;
+            font-size: 13px;
+        }
+        .download-btn {
+            background: #e8f0ff;
+            color: #2457b2;
+        }
+        .refresh-btn {
+            background: #2457b2;
+            color: white;
+        }
+        .empty-message, .loading-message, .error-message {
+            text-align: center;
+            padding: 35px;
+            color: #687386;
+        }
+        .error-message {
+            color: #c62828;
+        }
+        @media(max-width: 650px) {
+            .history-page { padding: 15px; }
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="dashboard-container">
+
+    <aside class="sidebar">
+        <h2>CardioVision AI</h2>
+        <nav>
+            <a href="/">Dashboard</a>
+            <a href="/patients">Patient Records</a>
+            <a href="/analysis">CT Analysis</a>
+            <a href="/history" class="active">Analysis History</a>
+            <a href="/reports">Reports</a>
+            <a href="/about">About Model</a>
+        </nav>
+    </aside>
+
+    <main class="main-content history-page">
+
+        <div class="history-header">
+            <div>
+                <h1>Analysis History</h1>
+                <p>View previous CT segmentation analysis records.</p>
+            </div>
+            <button class="refresh-btn" onclick="loadHistory()">
+                Refresh Records
+            </button>
+        </div>
+
+        <div class="history-summary">
+            <div class="summary-card">
+                <h2 id="totalCount">0</h2>
+                <p>Total Analyses</p>
+            </div>
+            <div class="summary-card">
+                <h2 id="completedCount">0</h2>
+                <p>Completed</p>
+            </div>
+            <div class="summary-card">
+                <h2 id="failedCount">0</h2>
+                <p>Failed</p>
+            </div>
+        </div>
+
+        <div class="history-table-container">
+            <h3>Previous Analyses</h3>
+
+            <div id="historyMessage" class="loading-message">
+                Loading analysis records...
+            </div>
+
+            <table class="history-table" id="historyTable" style="display:none;">
+                <thead>
+                    <tr>
+                        <th>Patient ID</th>
+                        <th>Patient Name</th>
+                        <th>Scan File</th>
+                        <th>Threshold</th>
+                        <th>Date</th>
+                        <th>Status</th>
+                        <th>Output</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody id="historyBody"></tbody>
+            </table>
+        </div>
+
+    </main>
+</div>
+
+<script>
+async function loadHistory() {
+    const message = document.getElementById("historyMessage");
+    const table = document.getElementById("historyTable");
+    const body = document.getElementById("historyBody");
+
+    message.style.display = "block";
+    message.className = "loading-message";
+    message.textContent = "Loading analysis records...";
+    table.style.display = "none";
+    body.innerHTML = "";
+
+    try {
+        const response = await fetch("/api/analysis-history");
+        const data = await response.json();
+
+        if (!response.ok || !data.success) {
+            throw new Error(data.error || "Unable to load history.");
+        }
+
+        const records = data.history || [];
+
+        document.getElementById("totalCount").textContent = records.length;
+        document.getElementById("completedCount").textContent =
+            records.filter(item => item.status === "Completed").length;
+        document.getElementById("failedCount").textContent =
+            records.filter(item => item.status === "Failed").length;
+
+        if (records.length === 0) {
+            message.className = "empty-message";
+            message.textContent = "No analysis records found yet.";
+            return;
+        }
+
+        records.forEach(item => {
+            const row = document.createElement("tr");
+
+            const statusClass =
+                item.status === "Completed" ? "completed" :
+                item.status === "Failed" ? "failed" : "processing";
+
+            const values = [
+                item.patient_id,
+                item.patient_name,
+                item.scan_filename,
+                item.threshold,
+                item.created_at
+            ];
+
+            values.forEach(value => {
+                const cell = document.createElement("td");
+                cell.textContent = value ?? "-";
+                row.appendChild(cell);
+            });
+
+            const statusCell = document.createElement("td");
+            const badge = document.createElement("span");
+            badge.className = "status " + statusClass;
+            badge.textContent = item.status || "Unknown";
+            statusCell.appendChild(badge);
+            row.appendChild(statusCell);
+
+            const outputCell = document.createElement("td");
+
+            if (item.status === "Completed" && item.output_filename) {
+                const link = document.createElement("a");
+                link.className = "download-btn";
+                link.href = `/api/analysis-history/${item.id}/download`;
+                link.textContent = "Download";
+                outputCell.appendChild(link);
+            } else {
+                outputCell.textContent = "-";
+            }
+
+            row.appendChild(outputCell);
+
+// Delete action
+const actionCell = document.createElement("td");
+
+const deleteButton = document.createElement("button");
+deleteButton.textContent = "Delete";
+deleteButton.className = "delete-btn";
+
+deleteButton.addEventListener("click", () => {
+    deleteAnalysis(item.id, deleteButton);
+});
+
+actionCell.appendChild(deleteButton);
+row.appendChild(actionCell);
+
+body.appendChild(row);
+        });
+
+        message.style.display = "none";
+        table.style.display = "table";
+
+    } catch (error) {
+        message.className = "error-message";
+        message.textContent = error.message;
+    }
+}
+
+async function deleteAnalysis(id, button) {
+    const confirmed = confirm(
+        "Are you sure you want to delete this analysis record and its output file?"
+    );
+
+    if (!confirmed) return;
+
+    button.disabled = true;
+    button.textContent = "Deleting...";
+
+    try {
+        const response = await fetch(`/api/analysis-history/${id}`, {
+            method: "DELETE"
+        });
+
+        const data = await response.json();
+
+        if (!response.ok || !data.success) {
+            throw new Error(data.error || "Unable to delete analysis.");
+        }
+
+        alert("Analysis record deleted successfully!");
+        await loadHistory();
+
+    } catch (error) {
+        alert(error.message);
+        button.disabled = false;
+        button.textContent = "Delete";
+    }
+}
+
+document.addEventListener("DOMContentLoaded", loadHistory);
+</script>
+
+</body>
+</html>

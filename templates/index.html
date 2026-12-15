@@ -1,0 +1,197 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CardioVision AI | Dashboard</title>
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+
+<body>
+<div class="app-layout">
+
+    <aside class="sidebar">
+        <div class="brand">
+            <i class="bi bi-heart-pulse-fill"></i>
+            <span>CardioVision <small>AI</small></span>
+        </div>
+
+        <p class="menu-label">MAIN MENU</p>
+
+        <a class="nav-link active" href="/">
+            <i class="bi bi-grid"></i> Dashboard
+        </a>
+        <a class="nav-link" href="/patients">
+            <i class="bi bi-people"></i> Patient Records
+        </a>
+        <a class="nav-link" href="/analysis">
+            <i class="bi bi-activity"></i> CT Analysis
+        </a>
+        
+
+        <a class="nav-link" href="/history">
+            <i class="bi bi-clock-history"></i> Analysis History
+        </a>
+        <a class="nav-link" href="/reports">
+            <i class="bi bi-file-earmark-medical"></i> Reports
+        </a>
+        <a class="nav-link" href="/about">
+            <i class="bi bi-info-circle"></i> About Model
+        </a>
+
+        <div class="sidebar-footer">
+            <i class="bi bi-shield-check"></i>
+            Experimental research prototype
+        </div>
+    </aside>
+
+    <main class="main-content">
+
+        <header class="topbar">
+            <div>
+                <h5>Dashboard</h5>
+                <small>Cardiovascular AI Research Platform</small>
+            </div>
+            <div class="profile">
+                <i class="bi bi-person-circle"></i>
+                <span>Researcher</span>
+            </div>
+        </header>
+
+        
+<section class="dashboard-welcome">
+    <div class="welcome-content">
+        <p class="welcome-label">CARDIOVASCULAR AI PLATFORM</p>
+        <h1>Welcome to CardioVision AI</h1>
+        <p>
+            An experimental AI-powered platform for coronary CT image
+            segmentation and visualization.
+        </p>
+        <a href="/analysis" class="welcome-button">
+            Start CT Analysis →
+        </a>
+    </div>
+
+    <div class="welcome-icon">
+        🫀
+    </div>
+</section>
+
+
+        
+<section class="row g-4 mt-2 dashboard-stats">
+
+    <div class="col-md-4">
+        <div class="stat-card">
+            <div class="stat-card-top">
+                <div class="stat-icon purple">
+                    <i class="bi bi-people-fill"></i>
+                </div>
+                <span class="stat-tag">DATABASE</span>
+            </div>
+            <p>Patient Records</p>
+            <h2 id="patient-count">0</h2>
+            <small>Registered patients</small>
+        </div>
+    </div>
+
+    <div class="col-md-4">
+        <div class="stat-card">
+            <div class="stat-card-top">
+                <div class="stat-icon blue">
+                    <i class="bi bi-cpu-fill"></i>
+                </div>
+                <span class="stat-tag">AI ENGINE</span>
+            </div>
+            <p>AI Model</p>
+            <h2>2D U-Net</h2>
+            <small>Experimental segmentation model</small>
+        </div>
+    </div>
+
+    <div class="col-md-4">
+        <div class="stat-card">
+            <div class="stat-card-top">
+                <div class="stat-icon green">
+                    <i class="bi bi-activity"></i>
+                </div>
+                <span class="stat-tag">SERVER</span>
+            </div>
+            <p>Backend Status</p>
+            <h2 id="backend-status">Checking...</h2>
+            <small>Flask server connection</small>
+        </div>
+    </div>
+
+</section>
+
+
+        <section class="row g-4 mt-2">
+            <div class="col-lg-7">
+                <div class="content-card">
+                    <h5>Quick Actions</h5>
+                    <p class="muted">Choose an operation to continue.</p>
+
+                    <div class="action-grid">
+                        <a href="/patients" class="action-item">
+                            <i class="bi bi-person-plus"></i>
+                            <span>Add Patient</span>
+                        </a>
+                        <a href="/analysis" class="action-item">
+                            <i class="bi bi-cloud-upload"></i>
+                            <span>Upload CT Scan</span>
+                        </a>
+                        <a href="/reports" class="action-item">
+                            <i class="bi bi-file-earmark-text"></i>
+                            <span>View Reports</span>
+                        </a>
+                        <a href="/about" class="action-item">
+                            <i class="bi bi-cpu"></i>
+                            <span>Model Details</span>
+                        </a>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-5">
+                <div class="content-card">
+                    <h5>Project Information</h5>
+                    <div class="info-row">
+                        <span>Project</span>
+                        <strong>CardioVision AI</strong>
+                    </div>
+                    <div class="info-row">
+                        <span>Architecture</span>
+                        <strong>2D U-Net</strong>
+                    </div>
+                    <div class="info-row">
+                        <span>Input</span>
+                        <strong>CT DICOM series</strong>
+                    </div>
+                    <div class="info-row">
+                        <span>Output</span>
+                        <strong>Segmentation mask</strong>
+                    </div>
+                    <div class="info-row">
+                        <span>Device</span>
+                        <strong>Apple MPS / CPU</strong>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <footer>
+            CardioVision AI · Experimental research prototype · Not for medical diagnosis
+        </footer>
+
+    </main>
+</div>
+
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+</body>
+</html>
+

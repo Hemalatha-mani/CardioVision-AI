@@ -1,0 +1,16 @@
+venv/
+.venv/
+__pycache__/
+*.pyc
+.env
+.DS_Store
+
+results/*
+uploads/*
+temp/*
+*.dcm
+*.nii
+*.nii.gz
+*.zip
+*.npz
+*.log

@@ -1,0 +1,364 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CT Analysis | CardioVision AI</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages.css') }}">
+</head>
+<body>
+
+<div class="app-layout">
+
+    <aside class="sidebar">
+        <div class="brand">Cardio<span>Vision</span> AI</div>
+        <div class="sidebar-label">MAIN MENU</div>
+        <a href="/">⌂ &nbsp; Dashboard</a>
+        <a href="/patients">♙ &nbsp; Patient Records</a>
+        <a href="/analysis" class="active">♥ &nbsp; CT Analysis</a>
+        <a href="/history"><span>📋</span> Analysis History</a>
+        <a href="/reports">▤ &nbsp; Reports</a>
+        <a href="/about">⚙ &nbsp; About Model</a>
+    </aside>
+
+    <main class="main-content">
+
+        <header class="topbar">
+            <div>
+                <h1>CT Scan Analysis</h1>
+                <div class="subtitle">
+                    AI-assisted CT volume segmentation and analysis.
+                </div>
+            </div>
+            <span class="status">● Model Available</span>
+        </header>
+
+        <section class="card-grid">
+            <div class="info-card">
+                <div class="card-label">AI Architecture</div>
+                <h3>2D U-Net</h3>
+                <div class="subtitle">Segmentation model</div>
+            </div>
+
+            <div class="info-card">
+                <div class="card-label">Input Format</div>
+                <h3>DICOM ZIP</h3>
+                <div class="subtitle">CT scan series</div>
+            </div>
+
+            <div class="info-card">
+                <div class="card-label">Output Format</div>
+                <h3>NIfTI</h3>
+                <div class="subtitle">.nii.gz segmentation</div>
+            </div>
+        </section>
+
+        <section class="panel">
+            <h2>Upload CT Scan</h2>
+            <p>
+                Select a registered patient and upload their CT scan ZIP file.
+                The AI model will generate an experimental segmentation.
+            </p>
+
+            <form id="uploadForm">
+
+                <div class="form-group">
+                    <label for="patientSelect">Select Patient</label>
+                    <select id="patientSelect" name="patient_id" required>
+                        <option value="">Loading patients...</option>
+                    </select>
+                    <small id="patientMessage" class="subtitle">
+                        Loading registered patient records...
+                    </small>
+                </div>
+
+                <div class="form-group">
+                    <label for="ctFile">Choose CT Scan ZIP File</label>
+                    <input
+                        type="file"
+                        id="ctFile"
+                        name="file"
+                        accept=".zip"
+                        required
+                    >
+                </div>
+
+                <div class="form-group">
+                    <label for="threshold">Segmentation Threshold</label>
+                    <select id="threshold" name="threshold">
+                        <option value="0.3">0.3 - More sensitive</option>
+                        <option value="0.5" selected>0.5 - Default</option>
+                        <option value="0.7">0.7 - More restrictive</option>
+                    </select>
+                </div>
+
+                <button type="submit" class="btn" id="analyzeButton">
+                    Start AI Analysis
+                </button>
+
+            </form>
+
+            <div id="resultArea" style="display:none; margin-top:25px;">
+                <h2>Analysis Status</h2>
+                <p id="resultMessage" class="subtitle"></p>
+                <a id="downloadLink" class="btn" style="display:none;">
+                    Download Segmentation
+                </a>
+            </div>
+
+
+        </section>
+
+        <section class="panel">
+            <h2>Analysis Workflow</h2>
+
+            <div class="card-grid">
+                <div class="info-card">
+                    <div class="card-label">STEP 01</div>
+                    <h3>Select Patient</h3>
+                    <p>Choose a registered patient.</p>
+                </div>
+
+                <div class="info-card">
+                    <div class="card-label">STEP 02</div>
+                    <h3>Upload & Process</h3>
+                    <p>Upload the patient's DICOM ZIP archive.</p>
+                </div>
+
+                <div class="info-card">
+                    <div class="card-label">STEP 03</div>
+                    <h3>Segmentation</h3>
+                    <p>Generate a predicted segmentation volume.</p>
+                </div>
+            </div>
+        </section>
+
+        <div class="notice">
+            Research prototype only. Predictions are experimental and
+            have not been clinically validated. Do not use this output
+            for diagnosis or treatment decisions.
+        </div>
+
+        <footer class="footer">
+            © 2026 CardioVision AI | CT Analysis Module
+        </footer>
+
+    </main>
+</div>
+
+<script type="module">
+import { Niivue } from "https://unpkg.com/@niivue/niivue@0.62.0/dist/index.js";
+
+const form = document.getElementById("uploadForm");
+const patientSelect = document.getElementById("patientSelect");
+const patientMessage = document.getElementById("patientMessage");
+const resultArea = document.getElementById("resultArea");
+const resultMessage = document.getElementById("resultMessage");
+const downloadLink = document.getElementById("downloadLink");
+const analyzeButton = document.getElementById("analyzeButton");
+
+
+
+// Load registered patients
+async function loadPatients() {
+    try {
+        const response = await fetch("/api/patients");
+
+        if (!response.ok) {
+            throw new Error("Unable to load patient records.");
+        }
+
+        const data = await response.json();
+
+        patientSelect.innerHTML =
+            '<option value="">-- Select a Patient --</option>';
+
+        if (!data.success || !data.patients || data.patients.length === 0) {
+            patientSelect.innerHTML =
+                '<option value="">No registered patients found</option>';
+
+            patientMessage.textContent =
+                "Please register a patient first.";
+            return;
+        }
+
+        data.patients.forEach(patient => {
+            const option = document.createElement("option");
+            option.value = patient.patient_id;
+            option.textContent =
+                patient.full_name + " (" + patient.patient_id + ")";
+            patientSelect.appendChild(option);
+        });
+
+        patientMessage.textContent =
+            data.patients.length + " registered patient(s) available.";
+
+    } catch (error) {
+        patientSelect.innerHTML =
+            '<option value="">Unable to load patients</option>';
+        patientMessage.textContent = error.message;
+    }
+}
+
+// Display segmentation inside the page
+
+
+async function displaySegmentation(viewerUrl) {
+    segmentationViewer.style.display = "block";
+    viewerMessage.textContent = "Loading segmentation...";
+
+    try {
+        if (!niivueViewer) {
+            niivueViewer = new Niivue({
+                backColor: [0.05, 0.06, 0.10, 1],
+                show3Dcrosshair: true,
+                isResizeCanvas: true
+            });
+
+            await niivueViewer.attachToCanvas(canvas);
+        }
+
+        await niivueViewer.loadVolumes([
+    {
+        url: window.location.origin + viewerUrl,
+        name: "CardioVision_Segmentation.nii.gz",
+        colormap: "warm"
+    }
+]);
+
+        viewerMessage.textContent =
+            "Segmentation loaded successfully.";
+
+    } catch (error) {
+        console.error("Viewer error:", error);
+        viewerMessage.textContent =
+            "Unable to display segmentation: " + error.message;
+    }
+}
+
+
+
+
+
+// Load patients when page opens
+loadPatients();
+
+// Submit CT scan for AI analysis
+form.addEventListener("submit", async function(event) {
+    event.preventDefault();
+
+    const selectedPatient = patientSelect.value;
+    const file = document.getElementById("ctFile").files[0];
+
+    if (!selectedPatient) {
+        alert("Please select a registered patient.");
+        return;
+    }
+
+    if (!file || !file.name.toLowerCase().endsWith(".zip")) {
+        alert("Please select a valid CT scan ZIP file.");
+        return;
+    }
+
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("patient_id", selectedPatient);
+    formData.append(
+        "threshold",
+        document.getElementById("threshold").value
+    );
+
+    resultArea.style.display = "block";
+    downloadLink.style.display = "none";
+   
+
+    resultMessage.textContent =
+        "Processing CT scan for patient " + selectedPatient +
+        ". Please wait...";
+
+    analyzeButton.disabled = true;
+    analyzeButton.textContent = "Processing...";
+
+    try {
+        const response = await fetch("/api/predict", {
+            method: "POST",
+            body: formData
+        });
+
+        if (!response.ok) {
+            let errorMessage = "Analysis failed.";
+
+            try {
+                const errorData = await response.json();
+                errorMessage = errorData.error || errorMessage;
+            } catch (e) {}
+
+            throw new Error(errorMessage);
+        }
+
+     //   const blob = await response.blob();
+
+        
+// Get analysis details from Flask response headers
+const analysisId = response.headers.get("X-Analysis-ID");
+const outputFilename = response.headers.get("X-Output-Filename");
+
+if (!analysisId || !outputFilename) {
+    throw new Error(
+        "Analysis ID or output filename is missing. Check app.py response headers."
+    );
+}
+
+// Keep the download option
+const blob = await response.blob();
+const downloadUrl = URL.createObjectURL(blob);
+
+downloadLink.href = downloadUrl;
+downloadLink.download = outputFilename;
+downloadLink.style.display = "inline-block";
+
+// URL of the saved NIfTI segmentation
+const viewerUrl =
+    `/api/analysis-history/${analysisId}/view/${encodeURIComponent(outputFilename)}`;
+console.log("Viewer URL:", viewerUrl);
+console.log("Output filename:", outputFilename);
+
+resultMessage.textContent =
+    "Segmentation completed for patient " + selectedPatient + ".";
+
+// Add button to open the segmentation viewer
+let viewerButton = document.getElementById("openViewerButton");
+
+if (!viewerButton) {
+    viewerButton = document.createElement("button");
+    viewerButton.id = "openViewerButton";
+    viewerButton.textContent = "View Segmentation";
+    viewerButton.type = "button";
+    viewerButton.style.marginLeft = "10px";
+
+    document.getElementById("resultArea").appendChild(viewerButton);
+}
+
+viewerButton.onclick = function () {
+    window.location.href = `/viewer?id=${analysisId}`;
+};
+// Display segmentation inside the application
+
+
+
+        
+
+    } catch (error) {
+        resultMessage.textContent = "Error: " + error.message;
+        console.error(error);
+
+    } finally {
+        analyzeButton.disabled = false;
+        analyzeButton.textContent = "Start AI Analysis";
+    }
+});
+</script>
+
+</body>
+</html>

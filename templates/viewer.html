@@ -1,0 +1,160 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Segmentation Viewer | CardioVision AI</title>
+
+    <style>
+        body {
+            margin: 0;
+            padding: 25px;
+            background: #101827;
+            color: white;
+            font-family: Arial, sans-serif;
+        }
+
+        h1 {
+            color: #38bdf8;
+        }
+
+        .viewer-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 20px;
+            margin-top: 25px;
+        }
+
+        .view-card {
+            background: #1e293b;
+            padding: 15px;
+            border-radius: 12px;
+            text-align: center;
+        }
+
+        .view-card img {
+            width: 100%;
+            height: 300px;
+            object-fit: contain;
+            background: black;
+            margin-top: 10px;
+        }
+
+        input {
+            width: 90%;
+            margin-top: 15px;
+        }
+
+        .status {
+            color: #94a3b8;
+            margin-top: 15px;
+        }
+
+        @media(max-width: 900px) {
+            .viewer-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <h1>CardioVision AI – Segmentation Viewer</h1>
+    <p>Interactive CT segmentation in three anatomical planes.</p>
+
+    <p id="status" class="status">Loading segmentation...</p>
+
+    <div class="viewer-grid">
+
+        <div class="view-card">
+            <h3>Axial View</h3>
+            <img id="axialImage" alt="Axial segmentation">
+            <input type="range" id="axialSlider" min="0" value="0">
+            <p id="axialLabel"></p>
+        </div>
+
+        <div class="view-card">
+            <h3>Coronal View</h3>
+            <img id="coronalImage" alt="Coronal segmentation">
+            <input type="range" id="coronalSlider" min="0" value="0">
+            <p id="coronalLabel"></p>
+        </div>
+
+        <div class="view-card">
+            <h3>Sagittal View</h3>
+            <img id="sagittalImage" alt="Sagittal segmentation">
+            <input type="range" id="sagittalSlider" min="0" value="0">
+            <p id="sagittalLabel"></p>
+        </div>
+
+    </div>
+
+    <script>
+        const analysisId =
+            new URLSearchParams(window.location.search).get("id");
+
+        const statusText = document.getElementById("status");
+
+        async function loadSliceInfo() {
+            if (!analysisId) {
+                statusText.textContent = "Analysis ID is missing.";
+                return;
+            }
+
+            try {
+                const response = await fetch(
+                    `/api/analysis-history/${analysisId}/slice-info`
+                );
+
+                const data = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(data.error || "Unable to load segmentation.");
+                }
+
+                const planes = [
+                    { name: "axial", count: data.shape.axial },
+                    { name: "coronal", count: data.shape.coronal },
+                    { name: "sagittal", count: data.shape.sagittal }
+                ];
+
+                for (const plane of planes) {
+                    const slider = document.getElementById(
+                        plane.name + "Slider"
+                    );
+
+                    slider.max = plane.count - 1;
+                    slider.value = Math.floor((plane.count - 1) / 2);
+
+                    slider.addEventListener("input", () => {
+                        showSlice(plane.name, slider.value);
+                    });
+
+                    showSlice(plane.name, slider.value);
+                }
+
+                statusText.textContent =
+                    `Analysis ${analysisId} | Shape: ${data.shape.axial} × ${data.shape.coronal} × ${data.shape.sagittal} | Foreground voxels: ${data.foreground_voxels}`;
+
+            } catch (error) {
+                statusText.textContent = "Error: " + error.message;
+            }
+        }
+
+        function showSlice(plane, index) {
+            const image = document.getElementById(plane + "Image");
+            const label = document.getElementById(plane + "Label");
+
+            image.src =
+                `/api/analysis-history/${analysisId}/slice/${plane}/${index}?t=${Date.now()}`;
+
+            label.textContent = "Slice: " + (Number(index) + 1);
+        }
+
+        loadSliceInfo();
+    </script>
+
+</body>
+</html>

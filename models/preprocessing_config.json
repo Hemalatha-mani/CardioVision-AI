@@ -1,0 +1,20 @@
+{
+    "patch_size": 256,
+    "original_slice_size": [
+        512,
+        512
+    ],
+    "image_preprocessing": "CT clipped to [-1000, 1000] HU and scaled to [0, 1]",
+    "image_dtype": "float16 in prepared dataset",
+    "mask_values": [
+        0,
+        1
+    ],
+    "mask_dtype": "uint8 in prepared dataset",
+    "patches_total": 266,
+    "positive_patches": 154,
+    "negative_patches": 112,
+    "patch_filter": "Positive foreground >= 50 pixels; heuristic boundary filter",
+    "prediction_output": "Sigmoid probability map",
+    "default_prediction_threshold": 0.5
+}

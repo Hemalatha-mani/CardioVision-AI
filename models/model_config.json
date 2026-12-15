@@ -1,0 +1,15 @@
+{
+    "project": "CardioVision AI",
+    "architecture": "2D U-Net",
+    "base_channels": 16,
+    "input_channels": 1,
+    "output_channels": 1,
+    "input_size": [
+        256,
+        256
+    ],
+    "parameters": 1943761,
+    "model_type": "Experimental coronary segmentation",
+    "best_checkpoint_selection": "Lowest pilot holdout loss",
+    "status": "Improved pilot model - not clinically validated"
+}

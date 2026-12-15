@@ -1,0 +1,484 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Patient Records | CardioVision AI</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages.css') }}">
+</head>
+
+<body>
+<div class="app-layout">
+
+    <!-- Sidebar -->
+    <aside class="sidebar">
+        <div class="brand">Cardio<span>Vision</span> AI</div>
+
+        <div class="sidebar-label">MAIN MENU</div>
+        <a href="/">⌂ &nbsp; Dashboard</a>
+        <a href="/patients" class="active">♙ &nbsp; Patient Records</a>
+        <a href="/analysis">♥ &nbsp; CT Analysis</a>
+        <a href="/history"><span>📋</span> Analysis History</a>
+        <a href="/reports">▤ &nbsp; Reports</a>
+        <a href="/about">⚙ &nbsp; About Model</a>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="main-content">
+
+        <header class="topbar">
+            <div>
+                <h1>Patient Records</h1>
+                <div class="subtitle">
+                    Manage patient information and medical records.
+                </div>
+            </div>
+            <span class="status">● System Active</span>
+        </header>
+
+        <!-- Statistics -->
+        <section class="card-grid">
+
+            <div class="info-card">
+                <div class="card-label">Total Patients</div>
+                <h3 id="totalPatients">00</h3>
+                <div class="subtitle">Registered records</div>
+            </div>
+
+            <div class="info-card">
+    <div class="card-label">CT Scans</div>
+    <h3 id="totalScans">0</h3>
+    <div class="subtitle">Uploaded scans</div>
+</div>
+
+<div class="info-card">
+    <div class="card-label">Reports</div>
+    <h3 id="totalReports">0</h3>
+    <div class="subtitle">Completed analysis reports</div>
+</div>
+
+        </section>
+
+        <!-- Registration Form -->
+        <section class="panel">
+            <h2>＋ Register New Patient</h2>
+            <p>Enter patient details to create a new record.</p>
+
+            <form id="patientForm">
+
+                <div class="card-grid">
+
+                    <div class="form-group">
+                        <label>Patient Full Name *</label>
+                        <input type="text" id="patientName"
+                               placeholder="Enter patient name" required>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Patient ID *</label>
+                        <input type="text" id="patientId"
+                               placeholder="Example: CV001" required>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Age *</label>
+                        <input type="number" id="patientAge"
+                               min="1" max="120" placeholder="Enter age" required>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Gender</label>
+                        <select id="patientGender" required>
+                            <option value="">Select gender</option>
+                            <option>Male</option>
+                            <option>Female</option>
+                            <option>Other</option>
+                            <option>Prefer not to say</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Contact Number</label>
+                        <input type="tel" id="patientPhone"
+                               placeholder="Enter contact number">
+                    </div>
+
+                    <div class="form-group">
+                        <label>Doctor Name</label>
+                        <input type="text" id="doctorName"
+                               placeholder="Enter doctor name">
+                    </div>
+
+                </div>
+
+                <div class="form-group">
+                    <label>Clinical Notes</label>
+                    <textarea id="patientNotes" rows="3"
+                              placeholder="Enter relevant notes"></textarea>
+                </div>
+
+                <button type="submit" class="btn">
+                    Save Patient Record
+                </button>
+
+                <button type="reset" class="btn btn-secondary">
+                    Clear Form
+                </button>
+
+                <p id="formMessage" class="subtitle"></p>
+
+            </form>
+        </section>
+
+        <!-- Patient Table -->
+        <section class="panel">
+            <h2>Registered Patients</h2>
+            <p>Patient records will appear here.</p>
+
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Patient ID</th>
+                            <th>Name</th>
+                            <th>Age</th>
+                            <th>Gender</th>
+                            <th>Doctor</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+
+                    <tbody id="patientTable">
+                        <tr>
+                            <td colspan="6">
+                                No patient records available yet.
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <div class="notice">
+            Privacy reminder: Use authorized, consented data only.
+            This application is an experimental research prototype
+            and is not intended for medical diagnosis.
+        </div>
+
+        <footer class="footer">
+            © 2026 CardioVision AI | Healthcare Research Prototype
+        </footer>
+
+    </main>
+</div>
+
+<!-- Edit Patient Modal -->
+<div id="editPatientModal" class="modal" style="display: none;">
+    <div class="modal-content">
+        <h2>Edit Patient Details</h2>
+
+        <form id="editPatientForm">
+            <input type="hidden" id="editPatientDbId">
+
+            <div class="form-group">
+                <label>Patient Name *</label>
+                <input type="text" id="editPatientName" required>
+            </div>
+
+            <div class="form-group">
+                <label>Age *</label>
+                <input type="number" id="editPatientAge"
+                       min="1" max="120" required>
+            </div>
+
+            <div class="form-group">
+                <label>Gender *</label>
+                <select id="editPatientGender" required>
+                    <option value="">Select gender</option>
+                    <option>Male</option>
+                    <option>Female</option>
+                    <option>Other</option>
+                    <option>Prefer not to say</option>
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label>Contact Number</label>
+                <input type="tel" id="editPatientPhone">
+            </div>
+
+            <div class="form-group">
+                <label>Doctor Name</label>
+                <input type="text" id="editDoctorName">
+            </div>
+
+            <div class="form-group">
+                <label>Clinical Notes</label>
+                <textarea id="editPatientNotes" rows="3"></textarea>
+            </div>
+
+            <button type="submit" class="btn">Update Patient</button>
+
+            <button type="button" id="closeEditModal"
+                    class="btn btn-secondary">
+                Cancel
+            </button>
+        </form>
+    </div>
+</div>
+
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    const form = document.getElementById("patientForm");
+    const tableBody = document.getElementById("patientTable");
+    const table = tableBody ? tableBody.closest("table") : null;
+    if (!form || !tableBody || !table) {
+    console.error("Patient form or table not found.");
+    return;
+}
+
+    function addCell(row, value) {
+        const cell = document.createElement("td");
+        cell.textContent = value ?? "-";
+        row.appendChild(cell);
+    }
+
+    function displayPatients(patients) {
+        document.getElementById("totalPatients").textContent = patients.length;
+        tableBody.innerHTML = "";
+
+        if (patients.length === 0) {
+            const row = document.createElement("tr");
+            const cell = document.createElement("td");
+
+            cell.colSpan = table.querySelectorAll("thead th").length || 6;
+            cell.textContent = "No patients registered yet.";
+
+            row.appendChild(cell);
+            tableBody.appendChild(row);
+            return;
+        }
+
+        patients.forEach(patient => {
+            const row = document.createElement("tr");
+
+            addCell(row, patient.patient_id);
+addCell(row, patient.full_name);
+addCell(row, patient.age);
+addCell(row, patient.gender);
+addCell(row, patient.doctor_name);
+
+// Edit button
+const editButton = document.createElement("button");
+editButton.textContent = "Edit";
+editButton.className = "btn";
+editButton.style.marginRight = "5px";
+
+editButton.addEventListener("click", () => {
+    editPatient(patient);
+});
+
+// Delete button
+const actionCell = document.createElement("td");
+
+const deleteButton = document.createElement("button");
+deleteButton.textContent = "Delete";
+deleteButton.className = "btn btn-danger";
+
+deleteButton.addEventListener("click", () => {
+    deletePatient(patient.id);
+});
+
+actionCell.appendChild(editButton);
+actionCell.appendChild(deleteButton);
+row.appendChild(actionCell);
+
+            tableBody.appendChild(row);
+        });
+    }
+
+    async function loadPatients() {
+        try {
+            const response = await fetch("/api/patients");
+            const data = await response.json();
+
+            if (!response.ok || !data.success) {
+                throw new Error(data.message || "Could not load patients.");
+            }
+
+            displayPatients(data.patients);
+        } catch (error) {
+            console.error("Patient loading error:", error);
+        }
+    }
+
+async function loadAnalysisStatistics() {
+    try {
+        const response = await fetch("/api/analysis-history");
+        const data = await response.json();
+
+        if (!response.ok || !data.success) {
+            throw new Error("Unable to load analysis statistics.");
+        }
+
+        const records = data.history || [];
+
+        // Total CT analysis records
+        document.getElementById("totalScans").textContent =
+            records.length;
+
+        // Completed analysis reports
+        document.getElementById("totalReports").textContent =
+            records.filter(item => item.status === "Completed").length;
+
+    } catch (error) {
+        console.error("Statistics loading error:", error);
+        document.getElementById("totalScans").textContent = "—";
+        document.getElementById("totalReports").textContent = "—";
+    }
+}
+
+    async function deletePatient(id) {
+    const confirmDelete = confirm(
+        "Are you sure you want to delete this patient?"
+    );
+
+    if (!confirmDelete) return;
+
+    try {
+        const response = await fetch(`/api/patients/${id}`, {
+            method: "DELETE"
+        });
+
+        const data = await response.json();
+
+        if (!response.ok || !data.success) {
+            alert(data.message || "Unable to delete patient.");
+            return;
+        }
+
+        alert("Patient deleted successfully!");
+
+        await loadPatients();
+
+    } catch (error) {
+        console.error("Delete error:", error);
+        alert("Could not connect to the server.");
+    }
+}
+
+
+function editPatient(patient) {
+    document.getElementById("editPatientDbId").value = patient.id;
+    document.getElementById("editPatientName").value = patient.full_name;
+    document.getElementById("editPatientAge").value = patient.age;
+    document.getElementById("editPatientGender").value = patient.gender;
+    document.getElementById("editPatientPhone").value = patient.phone || "";
+    document.getElementById("editDoctorName").value = patient.doctor_name || "";
+    document.getElementById("editPatientNotes").value = patient.clinical_notes || "";
+
+    document.getElementById("editPatientModal").style.display = "flex";
+}
+
+// Close popup
+document.getElementById("closeEditModal").addEventListener("click", () => {
+    document.getElementById("editPatientModal").style.display = "none";
+});
+
+// Update patient details
+document.getElementById("editPatientForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+
+    const id = document.getElementById("editPatientDbId").value;
+
+    const updatedData = {
+        full_name: document.getElementById("editPatientName").value.trim(),
+        age: document.getElementById("editPatientAge").value,
+        gender: document.getElementById("editPatientGender").value,
+        phone: document.getElementById("editPatientPhone").value.trim(),
+        doctor_name: document.getElementById("editDoctorName").value.trim(),
+        clinical_notes: document.getElementById("editPatientNotes").value.trim()
+    };
+
+    try {
+        const response = await fetch(`/api/patients/${id}`, {
+            method: "PUT",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify(updatedData)
+        });
+
+        const data = await response.json();
+
+        if (!response.ok || !data.success) {
+            alert(data.message || "Unable to update patient.");
+            return;
+        }
+
+        alert("Patient updated successfully!");
+
+        document.getElementById("editPatientModal").style.display = "none";
+        document.getElementById("editPatientForm").reset();
+
+        await loadPatients();
+
+    } catch (error) {
+        console.error("Update error:", error);
+        alert("Could not connect to the server.");
+    }
+});
+
+
+
+    form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+
+        const patientData = {
+            patient_id: document.getElementById("patientId").value.trim(),
+            full_name: document.getElementById("patientName").value.trim(),
+            age: document.getElementById("patientAge").value,
+            gender: document.getElementById("patientGender").value,
+            phone: document.getElementById("patientPhone").value.trim(),
+            doctor_name: document.getElementById("doctorName").value.trim(),
+            clinical_notes: document.getElementById("patientNotes").value.trim()
+        };
+
+        try {
+            const response = await fetch("/api/patients", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify(patientData)
+            });
+
+            const data = await response.json();
+
+            if (!response.ok || !data.success) {
+                alert(data.message || "Unable to save patient.");
+                return;
+            }
+
+            alert("Patient registered successfully!");
+            form.reset();
+            await loadPatients();
+
+        } catch (error) {
+            console.error("Patient registration error:", error);
+            alert("Could not connect to the server. Please try again.");
+        }
+    });
+
+    loadPatients();
+    loadAnalysisStatistics();
+});
+
+
+</script>
+
+
+</body>
+</html>
+
