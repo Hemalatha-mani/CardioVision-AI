@@ -1,4 +1,10 @@
 
+Flask
 Flask-SQLAlchemy
 psycopg2-binary
 python-dotenv
+numpy
+Pillow
+SimpleITK
+torch
+gunicorn
