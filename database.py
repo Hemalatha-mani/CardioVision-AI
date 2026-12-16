@@ -13,8 +13,9 @@ load_dotenv()
 db = SQLAlchemy()
 
 
+
 def init_db(app):
-    """Connect Flask to PostgreSQL."""
+    """Connect Flask to Neon PostgreSQL securely."""
 
     required_settings = [
         "DB_HOST",
@@ -40,13 +41,26 @@ def init_db(app):
         password=os.getenv("DB_PASSWORD"),
         host=os.getenv("DB_HOST"),
         port=int(os.getenv("DB_PORT")),
-        database=os.getenv("DB_NAME")
+        database=os.getenv("DB_NAME"),
+        query={"sslmode": "require"}
     )
 
     app.config["SQLALCHEMY_DATABASE_URI"] = database_url
     app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+    
+    app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {
+    "pool_pre_ping": True,
+    "pool_recycle": 300,
+    "pool_timeout": 30,
+    "pool_size": 5,
+    "max_overflow": 2
+}
 
     db.init_app(app)
+
+    
+
+   
 
 
 # Patient database table
