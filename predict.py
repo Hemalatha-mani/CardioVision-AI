@@ -115,10 +115,10 @@ def get_positions(length):
     return positions
 
 
-def predict_slice(model, device, image_slice, batch_size=8):
+
+def predict_slice(model, device, image_slice, batch_size=2):
     height, width = image_slice.shape
 
-    # Pad small images to at least 256 x 256
     padded = np.pad(
         image_slice,
         (
@@ -138,12 +138,9 @@ def predict_slice(model, device, image_slice, batch_size=8):
 
     for y in y_positions:
         for x in x_positions:
-            patch = padded[
-                y:y + PATCH_SIZE,
-                x:x + PATCH_SIZE
-            ]
-
-            patches.append(patch)
+            patches.append(
+                padded[y:y + PATCH_SIZE, x:x + PATCH_SIZE]
+            )
             coordinates.append((y, x))
 
     probability_sum = np.zeros(
@@ -155,9 +152,12 @@ def predict_slice(model, device, image_slice, batch_size=8):
 
     with torch.inference_mode():
         for start in range(0, len(patches), batch_size):
+
             batch_patches = patches[start:start + batch_size]
 
-            batch = np.stack(batch_patches).astype(np.float32)
+            batch = np.stack(batch_patches).astype(
+                np.float32, copy=False
+            )
 
             tensor = torch.from_numpy(batch).unsqueeze(1).to(device)
 
@@ -179,11 +179,17 @@ def predict_slice(model, device, image_slice, batch_size=8):
                     x:x + PATCH_SIZE
                 ] += 1
 
+            # Release temporary batch data
+            del batch_patches, batch, tensor
+            del logits, probabilities, predictions
+
     probability_map = probability_sum / np.maximum(count_map, 1)
 
-    # Remove padding
     return probability_map[:height, :width]
 
+    
+    
+            
 
 def predict_volume(input_path, output_path, threshold=THRESHOLD):
     print("Loading trained CardioVision AI model...")
