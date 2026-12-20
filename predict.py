@@ -231,13 +231,7 @@ def predict_volume(input_path, output_path, threshold=THRESHOLD):
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     sitk.WriteImage(output_image, str(output_path))
-    # Verify saved segmentation
-    saved_image = sitk.ReadImage(output_path)
-    saved_array = sitk.GetArrayFromImage(saved_image)
-
-    print("Saved segmentation shape:", saved_array.shape)
-    print("Saved segmentation unique values:", np.unique(saved_array))
-    print("Saved foreground voxels:", np.count_nonzero(saved_array))
+    
 
     print("\nPREDICTION COMPLETED")
     print("====================")
