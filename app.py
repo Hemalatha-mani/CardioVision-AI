@@ -8,7 +8,6 @@ import SimpleITK as sitk
 from PIL import Image
 from database import db, Patient, AnalysisHistory, init_db
 from sqlalchemy.exc import IntegrityError
-import SimpleITK as sitk
 from flask import Flask, request, jsonify, send_file, render_template
 from werkzeug.utils import secure_filename
 
