@@ -22,7 +22,16 @@ def get_device():
     return torch.device("cpu")
 
 
+_MODEL_CACHE = None
+
+
 def load_model():
+    global _MODEL_CACHE
+
+    # Reuse the already-loaded model
+    if _MODEL_CACHE is not None:
+        return _MODEL_CACHE
+
     device = get_device()
 
     model = CardioVisionUNet(
@@ -45,7 +54,17 @@ def load_model():
     model.to(device)
     model.eval()
 
-    return model, device
+    _MODEL_CACHE = (model, device)
+
+    del checkpoint
+
+    print("CardioVision AI model loaded and cached.")
+
+    return _MODEL_CACHE
+
+
+
+    
 
 
 def read_ct(path):
