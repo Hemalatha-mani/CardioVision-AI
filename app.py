@@ -1,718 +1,1032 @@
+
 import os
-import streamlit as st
+import io
+import csv
 import uuid
 import zipfile
 import tempfile
-import io
+from pathlib import Path
+from datetime import datetime
+
+import streamlit as st
 import numpy as np
 import SimpleITK as sitk
 from PIL import Image
-from database import db, Patient, AnalysisHistory, init_db
+
+from sqlalchemy import select, func
 from sqlalchemy.exc import IntegrityError
-from flask import Flask, request, jsonify, send_file, render_template
-from werkzeug.utils import secure_filename
 
+# --------------------------------------------------
+# PAGE CONFIGURATION
+# --------------------------------------------------
 
+st.set_page_config(
+    page_title="CardioVision AI",
+    page_icon="💗",
+    layout="wide",
+)
+
+# --------------------------------------------------
+# LOAD DATABASE SECRETS
+# --------------------------------------------------
+
+DB_KEYS = [
+    "DB_HOST",
+    "DB_PORT",
+    "DB_NAME",
+    "DB_USER",
+    "DB_PASSWORD",
+]
+
+try:
+    for key in DB_KEYS:
+        if key in st.secrets:
+            os.environ[key] = str(st.secrets[key])
+except Exception:
+    pass
+
+from database import Patient, AnalysisHistory, init_db, get_session
 from predict import predict_volume
 
-# Load database credentials from Streamlit Secrets
-DB_KEYS = ["DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD"]
+BASE_DIR = Path(__file__).resolve().parent
+RESULTS_DIR = BASE_DIR / "results"
+RESULTS_DIR.mkdir(exist_ok=True)
 
-for key in DB_KEYS:
-    if key in st.secrets:
-        os.environ[key] = str(st.secrets[key])
+MODEL_PATH = BASE_DIR / "models" / "best_model.pth"
 
-app = Flask(__name__)
-# Initialize PostgreSQL database
-init_db(app)
+# --------------------------------------------------
+# DATABASE INITIALIZATION
+# --------------------------------------------------
 
-# Create database tables
-with app.app_context():
-    db.create_all()
+@st.cache_resource
+def initialize_database():
+    return init_db()
 
-app.config["MAX_CONTENT_LENGTH"] = 500 * 1024 * 1024
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-RESULTS_DIR = os.path.join(BASE_DIR, "results")
-os.makedirs(RESULTS_DIR, exist_ok=True)
+try:
+    initialize_database()
+    DATABASE_READY = True
+except Exception as error:
+    DATABASE_READY = False
+    DATABASE_ERROR = str(error)
 
 
-@app.route("/")
-def home():
-    return render_template("index.html")
+# --------------------------------------------------
+# HELPER FUNCTIONS
+# --------------------------------------------------
 
-
-@app.route("/api/health")
-def health():
-    return jsonify({
-        "backend": "running",
-        "model_file": os.path.exists(
-            os.path.join(BASE_DIR, "models", "best_model.pth")
-        )
-    })
-
-
-
-
-@app.route("/api/predict", methods=["POST"])
-def predict():
-    if "file" not in request.files:
-        return jsonify({"error": "Please upload a ZIP file containing DICOM slices"}), 400
-
-    uploaded_file = request.files["file"]
-
-    if not uploaded_file.filename.lower().endswith(".zip"):
-        return jsonify({"error": "Only ZIP files are accepted"}), 400
-
-    selected_patient_id = request.form.get("patient_id", "").strip()
-
-    if not selected_patient_id:
-        return jsonify({"error": "Please select a patient"}), 400
-
-    patient = Patient.query.filter_by(
-        patient_id=selected_patient_id
-    ).first()
-
-    if patient is None:
-        return jsonify({"error": "Selected patient was not found"}), 404
-
-    threshold = request.form.get("threshold", default=0.5, type=float)
-
-    if not 0 < threshold < 1:
-        return jsonify({"error": "Threshold must be between 0 and 1"}), 400
-
-    analysis = None
-    output_path = None
-
-    try:
-        with tempfile.TemporaryDirectory() as temp_dir:
-
-            zip_path = os.path.join(
-                temp_dir,
-                secure_filename(uploaded_file.filename)
-            )
-
-            uploaded_file.save(zip_path)
-
-            extract_dir = os.path.join(temp_dir, "dicom")
-            os.makedirs(extract_dir)
-
-            with zipfile.ZipFile(zip_path, "r") as archive:
-
-                for member in archive.infolist():
-                    destination = os.path.realpath(
-                        os.path.join(extract_dir, member.filename)
-                    )
-
-                    if not destination.startswith(
-                        os.path.realpath(extract_dir) + os.sep
-                    ):
-                        return jsonify({"error": "Invalid ZIP contents"}), 400
-
-                archive.extractall(extract_dir)
-
-            # Find DICOM series
-            dicom_folder = None
-
-            for root, dirs, files in os.walk(extract_dir):
-                series_ids = sitk.ImageSeriesReader.GetGDCMSeriesIDs(root)
-
-                if series_ids:
-                    dicom_folder = root
-                    break
-
-            if dicom_folder is None:
-                return jsonify({
-                    "error": "No valid DICOM series found in ZIP"
-                }), 400
-
-            # Create analysis history record
-            analysis = AnalysisHistory(
-                patient_id=patient.id,
-                scan_filename=secure_filename(uploaded_file.filename),
-                threshold=threshold,
-                status="Processing"
-            )
-
-            db.session.add(analysis)
-            db.session.commit()
-
-            # Generate prediction
-            output_name = (
-                f"prediction_{patient.patient_id}_"
-                f"{uuid.uuid4().hex[:8]}.nii.gz"
-            )
-
-            output_path = os.path.join(RESULTS_DIR, output_name)
-            
-            
-# Save original CT volume for the segmentation viewer
-            series_ids = sitk.ImageSeriesReader.GetGDCMSeriesIDs(dicom_folder)
-            if not series_ids:
-                raise ValueError("No DICOM series found for saving original CT.")
-            series_files = sitk.ImageSeriesReader.GetGDCMSeriesFileNames(dicom_folder,series_ids[0])
-            ct_reader = sitk.ImageSeriesReader()
-            ct_reader.SetFileNames(list(series_files))
-            original_ct = ct_reader.Execute()
-            ct_filename = f"ct_{analysis.id}.nii.gz"
-            ct_path = os.path.join(RESULTS_DIR, ct_filename)
-            sitk.WriteImage(original_ct, ct_path)
-            print("Original CT saved:", ct_path)
-
-
-            predict_volume(
-                dicom_folder,
-                output_path,
-                threshold
-            )
-
-            # Update analysis record
-            analysis.status = "Completed"
-            analysis.output_filename = output_name
-            analysis.error_message = None
-
-            db.session.commit()
-
-            app.logger.info(
-                "Analysis %s completed for patient %s",
-                analysis.id,
-                patient.patient_id
-            )
-
-            response = send_file(
-                output_path,
-                as_attachment=True,
-                download_name=output_name,
-                mimetype="application/gzip"
-)
-            response.headers["X-Analysis-ID"] = str(analysis.id)
-            response.headers["X-Output-Filename"] = output_name
-            return response
-
-    except Exception as error:
-        db.session.rollback()
-
-        app.logger.exception("Prediction failed")
-
-        # Mark the existing analysis record as failed
-        if analysis is not None:
-            try:
-                failed_analysis = db.session.get(
-                    AnalysisHistory,
-                    analysis.id
-                )
-
-                if failed_analysis:
-                    failed_analysis.status = "Failed"
-                    failed_analysis.error_message = str(error)
-                    db.session.commit()
-
-            except Exception:
-                db.session.rollback()
-                app.logger.exception(
-                    "Could not update failed analysis record"
-                )
-
-        return jsonify({"error": str(error)}), 500
-
-
-
-# ==========================================
-# CARDIOVISION AI - FRONTEND PAGE ROUTES
-# ==========================================
-
-@app.route("/patients")
-def patients():
-    return render_template("patients.html")
-
-@app.route("/history")
-def history():
-    return render_template("history.html")
-
-
-@app.route("/analysis")
-def analysis():
-    return render_template("analysis.html")
-
-
-@app.route("/viewer")
-def viewer_page():
-    return render_template("viewer.html")
-
-
-
-@app.route("/reports")
-def reports():
-    return render_template("reports.html")
-
-
-@app.route("/about")
-def about():
-    return render_template("about.html")
-
-
-# ==========================================
-# PATIENT DATABASE API
-# ==========================================
-
-@app.route("/api/patients", methods=["GET"])
 def get_patients():
-    patients = Patient.query.order_by(
-        Patient.created_at.desc()
-    ).all()
-
-    result = []
-
-    for patient in patients:
-        result.append({
-            "id": patient.id,
-            "patient_id": patient.patient_id,
-            "full_name": patient.full_name,
-            "age": patient.age,
-            "gender": patient.gender,
-            "phone": patient.phone,
-            "doctor_name": patient.doctor_name,
-            "clinical_notes": patient.clinical_notes,
-            "created_at": (
-                patient.created_at.isoformat()
-                if patient.created_at else None
-            )
-        })
-
-    return jsonify({
-        "success": True,
-        "patients": result
-    })
-
-
-@app.route("/api/patients", methods=["POST"])
-def add_patient():
-    data = request.get_json(silent=True) or {}
-
-    patient_id = str(data.get("patient_id", "")).strip()
-    full_name = str(data.get("full_name", "")).strip()
-    gender = str(data.get("gender", "")).strip()
-
-    if not patient_id or not full_name or not gender:
-        return jsonify({
-            "success": False,
-            "message": "Patient ID, name and gender are required."
-        }), 400
-
-    try:
-        age = int(data.get("age"))
-
-        if age < 1 or age > 120:
-            raise ValueError
-
-    except (TypeError, ValueError):
-        return jsonify({
-            "success": False,
-            "message": "Please enter a valid age between 1 and 120."
-        }), 400
-
-    patient = Patient(
-        patient_id=patient_id,
-        full_name=full_name,
-        age=age,
-        gender=gender,
-        phone=data.get("phone"),
-        doctor_name=data.get("doctor_name"),
-        clinical_notes=data.get("clinical_notes")
-    )
-
-    try:
-        db.session.add(patient)
-        db.session.commit()
-
-        return jsonify({
-            "success": True,
-            "message": "Patient added successfully.",
-            "patient_id": patient.patient_id
-        }), 201
-
-    except IntegrityError:
-        db.session.rollback()
-
-        return jsonify({
-            "success": False,
-            "message": "This Patient ID already exists."
-        }), 409
-
-    except Exception:
-        db.session.rollback()
-
-        app.logger.exception("Error saving patient")
-
-        return jsonify({
-            "success": False,
-            "message": "Unable to save patient."
-        }), 500
-@app.route("/api/patients/<int:patient_id>", methods=["DELETE"])
-def delete_patient(patient_id):
-    patient = db.session.get(Patient, patient_id)
-
-    if patient is None:
-        return jsonify({
-            "success": False,
-            "message": "Patient not found."
-        }), 404
-
-    try:
-        db.session.delete(patient)
-        db.session.commit()
-
-        return jsonify({
-            "success": True,
-            "message": "Patient deleted successfully."
-        })
-
-    except Exception as e:
-        db.session.rollback()
-        return jsonify({
-            "success": False,
-            "message": "Unable to delete patient."
-        }), 500
-
-@app.route("/api/patients/<int:patient_id>", methods=["PUT"])
-def update_patient(patient_id):
-    patient = db.session.get(Patient, patient_id)
-
-    if patient is None:
-        return jsonify({
-            "success": False,
-            "message": "Patient not found."
-        }), 404
-
-    data = request.get_json(silent=True) or {}
-
-    full_name = str(data.get("full_name", "")).strip()
-    gender = str(data.get("gender", "")).strip()
-
-    if not full_name or not gender:
-        return jsonify({
-            "success": False,
-            "message": "Name and gender are required."
-        }), 400
-
-    try:
-        age = int(data.get("age"))
-
-        if age < 1 or age > 120:
-            raise ValueError
-
-    except (TypeError, ValueError):
-        return jsonify({
-            "success": False,
-            "message": "Enter a valid age between 1 and 120."
-        }), 400
-
-    try:
-        patient.full_name = full_name
-        patient.age = age
-        patient.gender = gender
-        patient.phone = data.get("phone")
-        patient.doctor_name = data.get("doctor_name")
-        patient.clinical_notes = data.get("clinical_notes")
-
-        db.session.commit()
-
-        return jsonify({
-            "success": True,
-            "message": "Patient updated successfully."
-        })
-
-    except Exception:
-        db.session.rollback()
-        app.logger.exception("Patient update failed")
-
-        return jsonify({
-            "success": False,
-            "message": "Unable to update patient."
-        }), 500
-
-
-# Get CT Analysis History
-@app.route("/api/analysis-history", methods=["GET"])
-def get_analysis_history():
-    try:
-        analyses = AnalysisHistory.query.order_by(
-            AnalysisHistory.created_at.desc()
+    with get_session() as session:
+        return session.scalars(
+            select(Patient).order_by(Patient.created_at.desc())
         ).all()
 
-        history = []
 
-        for analysis in analyses:
-            history.append({
-                "id": analysis.id,
-                "patient_id": analysis.patient.patient_id,
-                "patient_name": analysis.patient.full_name,
-                "scan_filename": analysis.scan_filename,
-                "output_filename": analysis.output_filename,
-                "threshold": analysis.threshold,
-                "status": analysis.status,
-                "error_message": analysis.error_message,
-                "created_at": (
-                    analysis.created_at.strftime("%d-%m-%Y %I:%M %p")
-                    if analysis.created_at else ""
-                )
+def get_analyses():
+    with get_session() as session:
+        records = session.scalars(
+            select(AnalysisHistory).order_by(
+                AnalysisHistory.created_at.desc()
+            )
+        ).all()
+
+        result = []
+
+        for item in records:
+            result.append({
+                "id": item.id,
+                "patient_id": item.patient.patient_id,
+                "patient_name": item.patient.full_name,
+                "scan_filename": item.scan_filename,
+                "output_filename": item.output_filename,
+                "threshold": item.threshold,
+                "status": item.status,
+                "error_message": item.error_message,
+                "created_at": item.created_at,
             })
 
-        return jsonify({
-            "success": True,
-            "total": len(history),
-            "history": history
-        })
-
-    except Exception as error:
-        app.logger.exception("Could not retrieve analysis history")
-
-        return jsonify({
-            "success": False,
-            "error": str(error)
-        }), 500
+        return result
 
 
+def safe_extract_zip(zip_file, destination):
+    destination = Path(destination).resolve()
+
+    with zipfile.ZipFile(zip_file, "r") as archive:
+        for member in archive.infolist():
+            target = (destination / member.filename).resolve()
+
+            if not str(target).startswith(str(destination) + os.sep):
+                raise ValueError("Invalid ZIP contents detected.")
+
+        archive.extractall(destination)
 
 
-@app.route(
-    "/api/analysis-history/<int:analysis_id>/view/<path:filename>",
-    methods=["GET"]
+def find_dicom_folder(root_folder):
+    for root, directories, files in os.walk(root_folder):
+        series_ids = sitk.ImageSeriesReader.GetGDCMSeriesIDs(root)
+
+        if series_ids:
+            return root, series_ids[0]
+
+    return None, None
+
+
+def create_slice_image(ct_slice, mask_slice):
+    ct_window = np.clip(
+        ct_slice.astype(np.float32),
+        -200,
+        800,
+    )
+
+    grayscale = (
+        (ct_window + 200) / 1000 * 255
+    ).astype(np.uint8)
+
+    rgb_image = np.stack([grayscale] * 3, axis=-1)
+
+    mask = mask_slice > 0
+
+    rgb_image[mask] = (
+        0.5 * rgb_image[mask]
+        + 0.5 * np.array([255, 0, 0])
+    ).astype(np.uint8)
+
+    return Image.fromarray(rgb_image)
+
+
+def load_viewer_arrays(analysis_id, output_filename):
+    output_path = RESULTS_DIR / Path(output_filename).name
+    ct_path = RESULTS_DIR / f"ct_{analysis_id}.nii.gz"
+
+    if not output_path.is_file():
+        raise FileNotFoundError("Segmentation file is unavailable.")
+
+    if not ct_path.is_file():
+        raise FileNotFoundError("Original CT file is unavailable.")
+
+    segmentation = sitk.ReadImage(str(output_path))
+    original_ct = sitk.ReadImage(str(ct_path))
+
+    seg_array = sitk.GetArrayFromImage(segmentation)
+    ct_array = sitk.GetArrayFromImage(original_ct)
+
+    if seg_array.shape != ct_array.shape:
+        raise ValueError("CT and segmentation dimensions do not match.")
+
+    return ct_array, seg_array
+
+
+# --------------------------------------------------
+# SIDEBAR NAVIGATION
+# --------------------------------------------------
+
+st.sidebar.title("💗 CardioVision AI")
+st.sidebar.caption("AI-powered coronary CT analysis")
+
+page = st.sidebar.radio(
+    "Navigation",
+    [
+        "Dashboard",
+        "Patients",
+        "AI Analysis",
+        "Analysis History",
+        "Reports",
+        "About",
+    ],
 )
-def view_analysis(analysis_id, filename):
-    try:
-        analysis = db.session.get(AnalysisHistory, analysis_id)
 
-        if analysis is None:
-            return jsonify({"error": "Analysis record not found"}), 404
+st.sidebar.divider()
 
-        if analysis.status != "Completed" or not analysis.output_filename:
-            return jsonify({"error": "Segmentation is not available"}), 404
+st.sidebar.caption(
+    "Experimental coronary segmentation"
+)
 
-        # Use the filename saved in the database
-        saved_filename = os.path.basename(analysis.output_filename)
+st.sidebar.warning(
+    "Not clinically validated. Not intended for diagnosis."
+)
 
-        # Prevent access to unrelated files
-        requested_filename = os.path.basename(filename)
+if not DATABASE_READY:
+    st.error(
+        "Database connection failed. Please check your "
+        "Streamlit Secrets and Neon PostgreSQL connection."
+    )
+    st.code(DATABASE_ERROR)
+    st.stop()
 
-        if requested_filename != saved_filename:
-            return jsonify({"error": "Filename mismatch"}), 403
 
-        output_path = os.path.join(RESULTS_DIR, saved_filename)
+# ==================================================
+# 1. DASHBOARD
+# ==================================================
 
-        if not os.path.isfile(output_path):
-            return jsonify({"error": "Segmentation file not found"}), 404
+if page == "Dashboard":
 
-        return send_file(
-            output_path,
-            mimetype="application/gzip",
-            as_attachment=False,
-            download_name=saved_filename
+    st.title("CardioVision AI Dashboard")
+
+    st.write(
+        "Welcome to CardioVision AI, an experimental "
+        "coronary CT segmentation platform."
+    )
+
+    with get_session() as session:
+        total_patients = session.scalar(
+            select(func.count()).select_from(Patient)
         )
 
-    except Exception as error:
-        app.logger.exception("Viewer route failed")
-        return jsonify({"error": str(error)}), 500
+        total_analyses = session.scalar(
+            select(func.count()).select_from(AnalysisHistory)
+        )
+
+        completed = session.scalar(
+            select(func.count()).select_from(AnalysisHistory)
+            .where(AnalysisHistory.status == "Completed")
+        )
+
+        failed = session.scalar(
+            select(func.count()).select_from(AnalysisHistory)
+            .where(AnalysisHistory.status == "Failed")
+        )
+
+    col1, col2, col3, col4 = st.columns(4)
+
+    col1.metric("Total Patients", total_patients or 0)
+    col2.metric("Total Analyses", total_analyses or 0)
+    col3.metric("Completed", completed or 0)
+    col4.metric("Failed", failed or 0)
+
+    st.divider()
+
+    st.subheader("Recent Analysis History")
+
+    history = get_analyses()
+
+    if history:
+        for item in history[:5]:
+            st.write(
+                f"**{item['patient_name']}** — "
+                f"{item['scan_filename']} — "
+                f"{item['status']}"
+            )
+    else:
+        st.info("No analysis records available yet.")
+
+    st.divider()
+
+    st.subheader("Quick Navigation")
+
+    st.write(
+        "Use the sidebar to manage patients, upload CT scans, "
+        "view previous analyses and generate reports."
+    )
 
 
+# ==================================================
+# 2. PATIENTS
+# ==================================================
+
+elif page == "Patients":
+
+    st.title("Patient Management")
+
+    st.subheader("Register New Patient")
+
+    with st.form("add_patient_form"):
+
+        col1, col2 = st.columns(2)
+
+        with col1:
+            patient_id = st.text_input("Patient ID")
+            full_name = st.text_input("Full Name")
+            age = st.number_input(
+                "Age",
+                min_value=1,
+                max_value=120,
+                value=25,
+            )
+            gender = st.selectbox(
+                "Gender",
+                ["Female", "Male", "Other"],
+            )
+
+        with col2:
+            phone = st.text_input("Phone Number")
+            doctor_name = st.text_input("Doctor Name")
+            clinical_notes = st.text_area("Clinical Notes")
+
+        submitted = st.form_submit_button(
+            "Add Patient",
+            use_container_width=True,
+        )
+
+        if submitted:
+
+            if not patient_id.strip() or not full_name.strip():
+                st.error("Patient ID and name are required.")
+
+            else:
+                try:
+                    with get_session() as session:
+
+                        patient = Patient(
+                            patient_id=patient_id.strip(),
+                            full_name=full_name.strip(),
+                            age=int(age),
+                            gender=gender,
+                            phone=phone.strip(),
+                            doctor_name=doctor_name.strip(),
+                            clinical_notes=clinical_notes.strip(),
+                        )
+
+                        session.add(patient)
+                        session.commit()
+
+                    st.success("Patient added successfully.")
+                    st.rerun()
+
+                except IntegrityError:
+                    st.error("This Patient ID already exists.")
+
+                except Exception as error:
+                    st.error(f"Unable to add patient: {error}")
+
+    st.divider()
+
+    st.subheader("Registered Patients")
+
+    patients = get_patients()
+
+    if not patients:
+        st.info("No patients registered yet.")
+
+    else:
+        for patient in patients:
+
+            with st.expander(
+                f"{patient.patient_id} — {patient.full_name}"
+            ):
+
+                st.write(f"**Age:** {patient.age}")
+                st.write(f"**Gender:** {patient.gender}")
+                st.write(f"**Phone:** {patient.phone or 'N/A'}")
+                st.write(
+                    f"**Doctor:** {patient.doctor_name or 'N/A'}"
+                )
+                st.write(
+                    f"**Clinical Notes:** "
+                    f"{patient.clinical_notes or 'N/A'}"
+                )
+
+                with st.form(
+                    f"edit_patient_{patient.id}"
+                ):
+
+                    st.write("Edit Patient Details")
+
+                    new_name = st.text_input(
+                        "Full Name",
+                        value=patient.full_name,
+                        key=f"name_{patient.id}",
+                    )
+
+                    new_age = st.number_input(
+                        "Age",
+                        min_value=1,
+                        max_value=120,
+                        value=patient.age,
+                        key=f"age_{patient.id}",
+                    )
+
+                    new_gender = st.selectbox(
+                        "Gender",
+                        ["Female", "Male", "Other"],
+                        index=(
+                            ["Female", "Male", "Other"].index(
+                                patient.gender
+                            )
+                            if patient.gender in
+                            ["Female", "Male", "Other"]
+                            else 0
+                        ),
+                        key=f"gender_{patient.id}",
+                    )
+
+                    new_phone = st.text_input(
+                        "Phone",
+                        value=patient.phone or "",
+                        key=f"phone_{patient.id}",
+                    )
+
+                    new_doctor = st.text_input(
+                        "Doctor Name",
+                        value=patient.doctor_name or "",
+                        key=f"doctor_{patient.id}",
+                    )
+
+                    new_notes = st.text_area(
+                        "Clinical Notes",
+                        value=patient.clinical_notes or "",
+                        key=f"notes_{patient.id}",
+                    )
+
+                    update_clicked = st.form_submit_button(
+                        "Update Patient"
+                    )
+
+                    if update_clicked:
+
+                        if not new_name.strip():
+                            st.error("Name is required.")
+
+                        else:
+                            try:
+                                with get_session() as session:
+
+                                    record = session.get(
+                                        Patient,
+                                        patient.id,
+                                    )
+
+                                    record.full_name = new_name.strip()
+                                    record.age = int(new_age)
+                                    record.gender = new_gender
+                                    record.phone = new_phone.strip()
+                                    record.doctor_name = new_doctor.strip()
+                                    record.clinical_notes = new_notes.strip()
+
+                                    session.commit()
+
+                                st.success("Patient updated.")
+                                st.rerun()
+
+                            except Exception as error:
+                                st.error(str(error))
+
+                if st.button(
+                    "Delete Patient",
+                    key=f"delete_patient_{patient.id}",
+                ):
+
+                    try:
+                        with get_session() as session:
+
+                            record = session.get(
+                                Patient,
+                                patient.id,
+                            )
+
+                            if record:
+                                session.delete(record)
+                                session.commit()
+
+                        st.success("Patient deleted.")
+                        st.rerun()
+
+                    except Exception as error:
+                        st.error(f"Unable to delete patient: {error}")
 
 
-@app.route("/api/analysis-history/<int:analysis_id>/slice-info")
-def segmentation_slice_info(analysis_id):
-    try:
-        analysis = db.session.get(AnalysisHistory, analysis_id)
+# ==================================================
+# 3. AI ANALYSIS
+# ==================================================
 
-        if analysis is None or analysis.status != "Completed":
-            return jsonify({"error": "Completed analysis not found"}), 404
+elif page == "AI Analysis":
 
-        filename = os.path.basename(analysis.output_filename or "")
-        output_path = os.path.join(RESULTS_DIR, filename)
+    st.title("AI Coronary CT Analysis")
 
-        if not os.path.isfile(output_path):
-            return jsonify({"error": "Segmentation file not found"}), 404
+    st.info(
+        "Upload a ZIP file containing DICOM CT slices. "
+        "The experimental U-Net model will generate a "
+        "segmentation volume."
+    )
 
-        image = sitk.ReadImage(output_path)
-        array = sitk.GetArrayFromImage(image)
+    if not MODEL_PATH.is_file():
+        st.error(
+            "Model file not found: models/best_model.pth. "
+            "Please make sure the trained model is included "
+            "in your application repository."
+        )
+        st.stop()
 
-        z, y, x = array.shape
+    patients = get_patients()
 
-        return jsonify({
-            "analysis_id": analysis_id,
-            "shape": {"axial": z, "coronal": y, "sagittal": x},
-            "foreground_voxels": int(np.count_nonzero(array))
-        })
+    if not patients:
+        st.warning(
+            "Please register a patient before starting an analysis."
+        )
+        st.stop()
 
-    except Exception as error:
-        app.logger.exception("Slice information error")
-        return jsonify({"error": str(error)}), 500
+    patient_options = {
+        f"{p.patient_id} — {p.full_name}": p.patient_id
+        for p in patients
+    }
 
+    with st.form("analysis_form"):
 
+        selected_patient = st.selectbox(
+            "Select Patient",
+            list(patient_options.keys()),
+        )
 
-@app.route("/api/analysis-history/<int:analysis_id>/slice/<plane>/<int:index>")
-def segmentation_slice(analysis_id, plane, index):
-    try:
-        analysis = db.session.get(AnalysisHistory, analysis_id)
+        uploaded_file = st.file_uploader(
+            "Upload DICOM ZIP file",
+            type=["zip"],
+        )
 
-        if analysis is None or analysis.status != "Completed":
-            return jsonify({"error": "Completed analysis not found"}), 404
+        threshold = st.slider(
+            "Segmentation Threshold",
+            min_value=0.1,
+            max_value=0.9,
+            value=0.5,
+            step=0.05,
+        )
 
-        # Load segmentation
-        filename = os.path.basename(analysis.output_filename or "")
-        output_path = os.path.join(RESULTS_DIR, filename)
+        run_analysis = st.form_submit_button(
+            "Start AI Analysis",
+            use_container_width=True,
+        )
 
-        # Load original CT
-        ct_filename = f"ct_{analysis_id}.nii.gz"
-        ct_path = os.path.join(RESULTS_DIR, ct_filename)
+    if run_analysis:
 
-        if not os.path.isfile(output_path):
-            return jsonify({"error": "Segmentation file not found"}), 404
-
-        if not os.path.isfile(ct_path):
-            return jsonify({"error": "Original CT file not found. Please run a new analysis."}), 404
-
-        seg_image = sitk.ReadImage(output_path)
-        ct_image = sitk.ReadImage(ct_path)
-
-        seg_array = sitk.GetArrayFromImage(seg_image)
-        ct_array = sitk.GetArrayFromImage(ct_image)
-
-        if seg_array.shape != ct_array.shape:
-            return jsonify({"error": "CT and segmentation dimensions do not match"}), 500
-
-        # Select viewing plane
-        if plane == "axial":
-            if not 0 <= index < ct_array.shape[0]:
-                return jsonify({"error": "Invalid slice index"}), 400
-            ct_slice = ct_array[index, :, :]
-            mask_slice = seg_array[index, :, :]
-
-        elif plane == "coronal":
-            if not 0 <= index < ct_array.shape[1]:
-                return jsonify({"error": "Invalid slice index"}), 400
-            ct_slice = ct_array[:, index, :]
-            mask_slice = seg_array[:, index, :]
-
-        elif plane == "sagittal":
-            if not 0 <= index < ct_array.shape[2]:
-                return jsonify({"error": "Invalid slice index"}), 400
-            ct_slice = ct_array[:, :, index]
-            mask_slice = seg_array[:, :, index]
+        if uploaded_file is None:
+            st.error("Please upload a DICOM ZIP file.")
 
         else:
-            return jsonify({"error": "Invalid viewing plane"}), 400
 
-        # Convert CT to grayscale
-        ct_window = np.clip(ct_slice.astype(np.float32), -200, 800)
-        grayscale = ((ct_window + 200) / 1000 * 255).astype(np.uint8)
+            selected_patient_id = patient_options[selected_patient]
 
-        rgb_image = np.stack([grayscale] * 3, axis=-1)
+            analysis_id = None
 
-        # Highlight predicted regions in red
-        mask = mask_slice > 0
-        rgb_image[mask] = (
-            0.5 * rgb_image[mask] +
-            0.5 * np.array([255, 0, 0])
-        ).astype(np.uint8)
+            progress = st.progress(0)
+            status_message = st.empty()
 
-        png_image = Image.fromarray(rgb_image)
+            try:
 
-        buffer = io.BytesIO()
-        png_image.save(buffer, format="PNG")
-        buffer.seek(0)
+                status_message.info("Preparing uploaded scan...")
+                progress.progress(10)
 
-        return send_file(buffer, mimetype="image/png")
+                with tempfile.TemporaryDirectory() as temp_dir:
 
-    except Exception as error:
-        app.logger.exception("Segmentation slice error")
-        return jsonify({"error": str(error)}), 500
+                    zip_path = Path(temp_dir) / "uploaded_scan.zip"
 
- 
+                    with open(zip_path, "wb") as file:
+                        file.write(uploaded_file.getvalue())
 
-    
-   
+                    extract_dir = Path(temp_dir) / "dicom"
+                    extract_dir.mkdir()
 
-       
+                    status_message.info("Extracting DICOM files...")
+
+                    safe_extract_zip(
+                        zip_path,
+                        extract_dir,
+                    )
+
+                    progress.progress(25)
+
+                    dicom_folder, series_id = find_dicom_folder(
+                        extract_dir
+                    )
+
+                    if dicom_folder is None:
+                        raise ValueError(
+                            "No valid DICOM series found in the ZIP file."
+                        )
+
+                    status_message.info(
+                        "Reading original CT volume..."
+                    )
+
+                    series_files = (
+                        sitk.ImageSeriesReader.GetGDCMSeriesFileNames(
+                            dicom_folder,
+                            series_id,
+                        )
+                    )
+
+                    reader = sitk.ImageSeriesReader()
+                    reader.SetFileNames(list(series_files))
+
+                    original_ct = reader.Execute()
+
+                    with get_session() as session:
+
+                        patient = session.scalar(
+                            select(Patient).where(
+                                Patient.patient_id
+                                == selected_patient_id
+                            )
+                        )
+
+                        if patient is None:
+                            raise ValueError("Selected patient not found.")
+
+                        analysis = AnalysisHistory(
+                            patient_id=patient.id,
+                            scan_filename=Path(
+                                uploaded_file.name
+                            ).name,
+                            threshold=float(threshold),
+                            status="Processing",
+                        )
+
+                        session.add(analysis)
+                        session.commit()
+
+                        analysis_id = analysis.id
+
+                    progress.progress(40)
+
+                    ct_path = RESULTS_DIR / f"ct_{analysis_id}.nii.gz"
+
+                    sitk.WriteImage(
+                        original_ct,
+                        str(ct_path),
+                    )
+
+                    output_name = (
+                        f"prediction_{selected_patient_id}_"
+                        f"{uuid.uuid4().hex[:8]}.nii.gz"
+                    )
+
+                    output_path = RESULTS_DIR / output_name
+
+                    status_message.info(
+                        "Running CardioVision AI segmentation..."
+                    )
+
+                    predict_volume(
+                        dicom_folder,
+                        str(output_path),
+                        float(threshold),
+                    )
+
+                    if not output_path.is_file():
+                        raise RuntimeError(
+                            "Prediction finished but output file "
+                            "was not created."
+                        )
+
+                    with get_session() as session:
+
+                        record = session.get(
+                            AnalysisHistory,
+                            analysis_id,
+                        )
+
+                        record.status = "Completed"
+                        record.output_filename = output_name
+                        record.error_message = None
+
+                        session.commit()
+
+                    progress.progress(100)
+
+                    status_message.success(
+                        "AI analysis completed successfully!"
+                    )
+
+                    st.success(
+                        f"Analysis ID: {analysis_id}"
+                    )
+
+                    with open(output_path, "rb") as file:
+                        st.download_button(
+                            "Download Segmentation",
+                            data=file.read(),
+                            file_name=output_name,
+                            mime="application/gzip",
+                        )
+
+                    st.info(
+                        "The analysis record has been saved. "
+                        "You can view it in Analysis History."
+                    )
+
+            except Exception as error:
+
+                if analysis_id is not None:
+
+                    try:
+                        with get_session() as session:
+
+                            record = session.get(
+                                AnalysisHistory,
+                                analysis_id,
+                            )
+
+                            if record:
+                                record.status = "Failed"
+                                record.error_message = str(error)
+                                session.commit()
+
+                    except Exception:
+                        pass
+
+                st.error(f"Analysis failed: {error}")
 
 
+# ==================================================
+# 4. ANALYSIS HISTORY
+# ==================================================
 
-@app.route("/api/analysis-history/<int:analysis_id>/download", methods=["GET"])
-def download_analysis(analysis_id):
-    try:
-        analysis = db.session.get(AnalysisHistory, analysis_id)
+elif page == "Analysis History":
 
-        if analysis is None:
-            return jsonify({
-                "success": False,
-                "error": "Analysis record not found."
-            }), 404
+    st.title("Analysis History")
 
-        if analysis.status != "Completed" or not analysis.output_filename:
-            return jsonify({
-                "success": False,
-                "error": "No completed output is available."
-            }), 404
+    history = get_analyses()
 
-        filename = os.path.basename(analysis.output_filename)
-        output_path = os.path.join(RESULTS_DIR, filename)
+    if not history:
+        st.info("No analysis history available.")
 
-        if not os.path.isfile(output_path):
-            return jsonify({
-                "success": False,
-                "error": "Output file not found on the server."
-            }), 404
+    else:
 
-        return send_file(
-            output_path,
-            as_attachment=True,
-            download_name=filename,
-            mimetype="application/gzip"
+        st.write(f"Total analyses: **{len(history)}**")
+
+        for item in history:
+
+            with st.expander(
+                f"Analysis #{item['id']} — "
+                f"{item['patient_name']} — {item['status']}"
+            ):
+
+                st.write(f"**Patient ID:** {item['patient_id']}")
+                st.write(f"**Patient Name:** {item['patient_name']}")
+                st.write(f"**Scan:** {item['scan_filename']}")
+                st.write(f"**Threshold:** {item['threshold']}")
+                st.write(f"**Status:** {item['status']}")
+                st.write(f"**Created:** {item['created_at']}")
+
+                if item["error_message"]:
+                    st.error(item["error_message"])
+
+                if (
+                    item["status"] == "Completed"
+                    and item["output_filename"]
+                ):
+
+                    output_path = (
+                        RESULTS_DIR
+                        / Path(item["output_filename"]).name
+                    )
+
+                    if output_path.is_file():
+
+                        with open(output_path, "rb") as file:
+
+                            st.download_button(
+                                "Download Segmentation",
+                                data=file.read(),
+                                file_name=item["output_filename"],
+                                mime="application/gzip",
+                                key=f"download_{item['id']}",
+                            )
+
+                        st.subheader("Segmentation Viewer")
+
+                        try:
+
+                            ct_array, seg_array = load_viewer_arrays(
+                                item["id"],
+                                item["output_filename"],
+                            )
+
+                            plane = st.selectbox(
+                                "Viewing Plane",
+                                ["Axial", "Coronal", "Sagittal"],
+                                key=f"plane_{item['id']}",
+                            )
+
+                            if plane == "Axial":
+                                maximum = ct_array.shape[0] - 1
+                            elif plane == "Coronal":
+                                maximum = ct_array.shape[1] - 1
+                            else:
+                                maximum = ct_array.shape[2] - 1
+
+                            slice_index = st.slider(
+                                "Slice Index",
+                                min_value=0,
+                                max_value=maximum,
+                                value=maximum // 2,
+                                key=f"slice_{item['id']}_{plane}",
+                            )
+
+                            if plane == "Axial":
+                                ct_slice = ct_array[slice_index, :, :]
+                                mask_slice = seg_array[slice_index, :, :]
+
+                            elif plane == "Coronal":
+                                ct_slice = ct_array[:, slice_index, :]
+                                mask_slice = seg_array[:, slice_index, :]
+
+                            else:
+                                ct_slice = ct_array[:, :, slice_index]
+                                mask_slice = seg_array[:, :, slice_index]
+
+                            preview = create_slice_image(
+                                ct_slice,
+                                mask_slice,
+                            )
+
+                            st.image(
+                                preview,
+                                caption=f"{plane} view — Slice {slice_index}",
+                                use_container_width=True,
+                            )
+
+                            st.write(
+                                "Foreground voxels:",
+                                int(np.count_nonzero(seg_array)),
+                            )
+
+                        except Exception as error:
+                            st.warning(
+                                f"Viewer unavailable: {error}"
+                            )
+
+                    else:
+                        st.warning(
+                            "The output file is not available on this "
+                            "server. The database record still exists."
+                        )
+
+                if st.button(
+                    "Delete Analysis Record",
+                    key=f"delete_analysis_{item['id']}",
+                ):
+
+                    try:
+
+                        with get_session() as session:
+
+                            record = session.get(
+                                AnalysisHistory,
+                                item["id"],
+                            )
+
+                            if record:
+                                session.delete(record)
+                                session.commit()
+
+                        st.success("Analysis record deleted.")
+                        st.rerun()
+
+                    except Exception as error:
+                        st.error(str(error))
+
+
+# ==================================================
+# 5. REPORTS
+# ==================================================
+
+elif page == "Reports":
+
+    st.title("Analysis Reports")
+
+    history = get_analyses()
+
+    total = len(history)
+
+    completed = sum(
+        1 for item in history
+        if item["status"] == "Completed"
+    )
+
+    failed = sum(
+        1 for item in history
+        if item["status"] == "Failed"
+    )
+
+    processing = sum(
+        1 for item in history
+        if item["status"] == "Processing"
+    )
+
+    col1, col2, col3, col4 = st.columns(4)
+
+    col1.metric("Total", total)
+    col2.metric("Completed", completed)
+    col3.metric("Failed", failed)
+    col4.metric("Processing", processing)
+
+    st.divider()
+
+    st.subheader("Analysis Records")
+
+    if history:
+
+        for item in history:
+
+            st.write(
+                f"**#{item['id']} — {item['patient_name']}**"
+            )
+
+            st.write(
+                f"Scan: {item['scan_filename']} | "
+                f"Status: {item['status']} | "
+                f"Threshold: {item['threshold']}"
+            )
+
+            st.divider()
+
+        csv_buffer = io.StringIO()
+
+        writer = csv.writer(csv_buffer)
+
+        writer.writerow([
+            "Analysis ID",
+            "Patient ID",
+            "Patient Name",
+            "Scan Filename",
+            "Output Filename",
+            "Threshold",
+            "Status",
+            "Created At",
+            "Error Message",
+        ])
+
+        for item in history:
+
+            writer.writerow([
+                item["id"],
+                item["patient_id"],
+                item["patient_name"],
+                item["scan_filename"],
+                item["output_filename"],
+                item["threshold"],
+                item["status"],
+                item["created_at"],
+                item["error_message"],
+            ])
+
+        st.download_button(
+            "Download Reports as CSV",
+            data=csv_buffer.getvalue(),
+            file_name="cardiovision_analysis_report.csv",
+            mime="text/csv",
         )
 
-    except Exception as error:
-        app.logger.exception("Could not download analysis output")
-        return jsonify({
-            "success": False,
-            "error": str(error)
-        }), 500
-
-@app.route("/api/analysis-history/<int:analysis_id>", methods=["DELETE"])
-def delete_analysis(analysis_id):
-    try:
-        analysis = db.session.get(AnalysisHistory, analysis_id)
-
-        if analysis is None:
-            return jsonify({
-                "success": False,
-                "error": "Analysis record not found."
-            }), 404
-
-        # Remove the associated output file, if available
-        if analysis.output_filename:
-            filename = os.path.basename(analysis.output_filename)
-            output_path = os.path.join(RESULTS_DIR, filename)
-
-            if os.path.isfile(output_path):
-                os.remove(output_path)
-
-        db.session.delete(analysis)
-        db.session.commit()
-
-        return jsonify({
-            "success": True,
-            "message": "Analysis record deleted successfully."
-        })
-
-    except Exception as error:
-        db.session.rollback()
-        app.logger.exception("Could not delete analysis record")
-
-        return jsonify({
-            "success": False,
-            "error": str(error)
-        }), 500
+    else:
+        st.info("No reports available yet.")
 
 
-# if __name__ == "__main__":
-#     app.run(host="127.0.0.1", port=5000, debug=True)
+# ==================================================
+# 6. ABOUT
+# ==================================================
 
+elif page == "About":
 
+    st.title("About CardioVision AI")
+
+    st.subheader("Project Overview")
+
+    st.write(
+        """
+        CardioVision AI is an experimental web-based application
+        developed to support the exploration of coronary artery
+        segmentation from CT imaging data.
+
+        It uses a deep learning model based on the U-Net
+        architecture to generate segmentation predictions
+        from uploaded CT scans.
+        """
+    )
+
+    st.subheader("Project Modules")
+
+    st.write("""
+    1. Dashboard — Overview of patients and analyses.
+    2. Patients — Patient registration and management.
+    3. AI Analysis — DICOM upload and segmentation prediction.
+    4. Analysis History — Previous analysis records and viewer.
+    5. Reports — Analysis summaries and CSV export.
+    6. About — Project information and disclaimer.
+    """)
+
+    st.subheader("Technology Stack")
+
+    st.write("""
+    - Python
+    - Streamlit
+    - PyTorch
+    - U-Net
+    - SimpleITK
+    - NumPy
+    - PostgreSQL (Neon)
+    - SQLAlchemy
+    """)
+
+    st.subheader("Important Disclaimer")
+
+    st.warning(
+        """
+        CardioVision AI is an experimental academic project.
+        Its model has not been clinically validated.
+
+        The generated segmentation results are for research
+        and educational purposes only. They must not be used
+        as a medical diagnosis or as a substitute for
+        professional clinical evaluation.
+        """
+    )
+
+    st.caption("CardioVision AI — Academic Project")
