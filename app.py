@@ -1,4 +1,5 @@
 import os
+import streamlit as st
 import uuid
 import zipfile
 import tempfile
@@ -13,6 +14,13 @@ from werkzeug.utils import secure_filename
 
 
 from predict import predict_volume
+
+# Load database credentials from Streamlit Secrets
+DB_KEYS = ["DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD"]
+
+for key in DB_KEYS:
+    if key in st.secrets:
+        os.environ[key] = str(st.secrets[key])
 
 app = Flask(__name__)
 # Initialize PostgreSQL database
