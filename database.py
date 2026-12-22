@@ -1,141 +1,146 @@
 
 import os
 from datetime import datetime
+from functools import lru_cache
 
-from dotenv import load_dotenv
-from flask_sqlalchemy import SQLAlchemy
-from sqlalchemy import URL
+from sqlalchemy import (
+    create_engine,
+    Column,
+    Integer,
+    String,
+    Text,
+    Float,
+    DateTime,
+    ForeignKey,
+)
+from sqlalchemy.engine import URL
+from sqlalchemy.orm import declarative_base, relationship, sessionmaker
 
-# Load database settings from .env
-load_dotenv()
 
-# Create SQLAlchemy object
-db = SQLAlchemy()
+Base = declarative_base()
 
 
+# -----------------------------
+# Database connection
+# -----------------------------
 
-def init_db(app):
-    """Connect Flask to Neon PostgreSQL securely."""
+@lru_cache(maxsize=1)
+def get_engine():
+    db_host = os.getenv("DB_HOST")
+    db_port = os.getenv("DB_PORT")
+    db_name = os.getenv("DB_NAME")
+    db_user = os.getenv("DB_USER")
+    db_password = os.getenv("DB_PASSWORD")
 
-    required_settings = [
-        "DB_HOST",
-        "DB_PORT",
-        "DB_NAME",
-        "DB_USER",
-        "DB_PASSWORD"
-    ]
+    required_settings = {
+        "DB_HOST": db_host,
+        "DB_PORT": db_port,
+        "DB_NAME": db_name,
+        "DB_USER": db_user,
+        "DB_PASSWORD": db_password,
+    }
 
     missing = [
-        key for key in required_settings
-        if not os.getenv(key)
+        key for key, value in required_settings.items()
+        if not value
     ]
 
     if missing:
         raise RuntimeError(
-            f"Missing database settings in .env: {', '.join(missing)}"
+            "Missing database settings: " + ", ".join(missing)
         )
 
     database_url = URL.create(
         drivername="postgresql+psycopg2",
-        username=os.getenv("DB_USER"),
-        password=os.getenv("DB_PASSWORD"),
-        host=os.getenv("DB_HOST"),
-        port=int(os.getenv("DB_PORT")),
-        database=os.getenv("DB_NAME"),
-        query={"sslmode": "require"}
+        username=db_user,
+        password=db_password,
+        host=db_host,
+        port=int(db_port),
+        database=db_name,
     )
 
-    app.config["SQLALCHEMY_DATABASE_URI"] = database_url
-    app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
-    
-    app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {
-    "pool_pre_ping": True,
-    "pool_recycle": 300,
-    "pool_timeout": 30,
-    "pool_size": 5,
-    "max_overflow": 2
-}
-
-    db.init_app(app)
-
-    
-
-   
+    return create_engine(
+        database_url,
+        connect_args={"sslmode": "require"},
+        pool_pre_ping=True,
+        pool_recycle=300,
+    )
 
 
-# Patient database table
-class Patient(db.Model):
+@lru_cache(maxsize=1)
+def get_session_factory():
+    return sessionmaker(
+        bind=get_engine(),
+        autoflush=False,
+        autocommit=False,
+    )
+
+
+def get_session():
+    return get_session_factory()()
+
+
+def init_db():
+    engine = get_engine()
+    Base.metadata.create_all(bind=engine)
+    return engine
+
+
+# -----------------------------
+# Patient table
+# -----------------------------
+
+class Patient(Base):
     __tablename__ = "patients"
 
-    id = db.Column(db.Integer, primary_key=True)
+    id = Column(Integer, primary_key=True)
 
-    patient_id = db.Column(
-        db.String(30), unique=True, nullable=False
+    patient_id = Column(String, unique=True, nullable=False)
+    full_name = Column(String, nullable=False)
+    age = Column(Integer)
+    gender = Column(String)
+    phone = Column(String)
+    doctor_name = Column(String)
+    clinical_notes = Column(Text)
+
+    created_at = Column(
+        DateTime,
+        default=datetime.utcnow
     )
 
-    full_name = db.Column(
-        db.String(120), nullable=False
-    )
-
-    age = db.Column(db.Integer, nullable=False)
-
-    gender = db.Column(
-        db.String(20), nullable=False
-    )
-
-    phone = db.Column(db.String(20))
-
-    doctor_name = db.Column(db.String(120))
-
-    clinical_notes = db.Column(db.Text)
-
-    created_at = db.Column(
-        db.DateTime, default=datetime.utcnow
-    )
-
-    # Relationship with analysis history
-    analyses = db.relationship(
+    analyses = relationship(
         "AnalysisHistory",
-        backref="patient",
-        lazy=True,
-        cascade="all, delete-orphan"
+        back_populates="patient"
     )
 
 
-# CT Analysis History table
-class AnalysisHistory(db.Model):
+# -----------------------------
+# Analysis history table
+# -----------------------------
+
+class AnalysisHistory(Base):
     __tablename__ = "analysis_history"
 
-    id = db.Column(db.Integer, primary_key=True)
+    id = Column(Integer, primary_key=True)
 
-    patient_id = db.Column(
-        db.Integer,
-        db.ForeignKey("patients.id"),
-        nullable=False
+    patient_id = Column(
+        Integer,
+        ForeignKey("patients.id")
     )
 
-    scan_filename = db.Column(
-        db.String(255),
-        nullable=False
-    )
+    scan_filename = Column(String)
+    output_filename = Column(String)
+    threshold = Column(Float)
 
-    output_filename = db.Column(
-        db.String(255)
-    )
+    status = Column(String)
+    error_message = Column(Text)
 
-    threshold = db.Column(
-        db.Float,
-        default=0.5
-    )
-
-    status = db.Column(
-        db.String(30),
-        default="Processing"
-    )
-
-    error_message = db.Column(db.Text)
-
-    created_at = db.Column(
-        db.DateTime,
+    created_at = Column(
+        DateTime,
         default=datetime.utcnow
+    )
+
+    patient = relationship(
+        "Patient",
+        back_populates="analyses"
     )
