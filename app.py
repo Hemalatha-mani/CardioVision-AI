@@ -26,6 +26,129 @@ st.set_page_config(
     layout="wide",
 )
 
+
+# --------------------------------------------------
+# CARDIOVISION AI - PROFESSIONAL UI THEME
+# --------------------------------------------------
+
+st.markdown("""
+<style>
+
+/* Main application */
+.stApp {
+    background: #f4f7fc;
+    color: #172b4d;
+}
+
+/* Main content spacing */
+.block-container {
+    padding-top: 2rem;
+    padding-bottom: 2rem;
+    max-width: 1450px;
+}
+
+/* Sidebar */
+[data-testid="stSidebar"] {
+    background: linear-gradient(180deg, #102a43, #183b56);
+}
+
+[data-testid="stSidebar"] * {
+    color: #ffffff !important;
+}
+
+/* Main headings */
+h1 {
+    color: #123b60 !important;
+    font-weight: 800 !important;
+}
+
+h2, h3 {
+    color: #174a70 !important;
+    font-weight: 700 !important;
+}
+
+/* Metric cards */
+[data-testid="stMetric"] {
+    background: #ffffff;
+    border: 1px solid #e2eaf3;
+    padding: 20px;
+    border-radius: 14px;
+    box-shadow: 0 3px 12px rgba(20, 55, 90, 0.06);
+}
+
+[data-testid="stMetricLabel"] {
+    color: #60758b !important;
+}
+
+[data-testid="stMetricValue"] {
+    color: #1261a0 !important;
+    font-weight: 800;
+}
+
+/* Buttons */
+.stButton > button,
+.stDownloadButton > button {
+    background: #1769aa;
+    color: white;
+    border: none;
+    border-radius: 9px;
+    padding: 0.55rem 1.2rem;
+    font-weight: 600;
+    transition: 0.2s ease;
+}
+
+.stButton > button:hover,
+.stDownloadButton > button:hover {
+    background: #0e4f85;
+    color: white;
+    border: none;
+}
+
+/* Input fields */
+.stTextInput input,
+.stNumberInput input,
+.stTextArea textarea {
+    border-radius: 9px;
+    border: 1px solid #d5e0ec;
+    background: #ffffff;
+}
+
+/* Select boxes */
+.stSelectbox > div > div {
+    border-radius: 9px;
+}
+
+/* Expanders */
+.streamlit-expanderHeader {
+    background: #ffffff;
+    border-radius: 10px;
+    font-weight: 600;
+}
+
+/* Information messages */
+[data-testid="stAlert"] {
+    border-radius: 10px;
+}
+
+/* Data frames */
+[data-testid="stDataFrame"] {
+    border-radius: 12px;
+}
+
+/* Dividers */
+hr {
+    border-color: #dce6f0;
+}
+
+/* Hide Streamlit footer */
+footer {
+    visibility: hidden;
+}
+
+</style>
+""", unsafe_allow_html=True)
+
+
 # --------------------------------------------------
 # LOAD DATABASE SECRETS
 # --------------------------------------------------
